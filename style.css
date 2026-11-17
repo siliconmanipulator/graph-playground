@@ -16,6 +16,7 @@
   --curve-4: #f5a7d1;
   --curve-5: #dfd381;
   --curve-6: #8bd2fc;
+  --zero: #ffcb72;
 }
 :root[data-theme="light"] {
   color-scheme: light;
@@ -35,6 +36,7 @@
   --curve-4: #a32976;
   --curve-5: #6b5700;
   --curve-6: #006697;
+  --zero: #91540a;
 }
 
 * { box-sizing: border-box; }
@@ -132,15 +134,30 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 #gain-value { width: 96px; color: var(--curve-1); text-align: right; }
 #gain { width: 100%; margin: 11px 0 7px; accent-color: var(--curve-1); cursor: pointer; }
 .gain-range label { color: var(--muted); font-size: 12px; min-width: 0; }
+.gain-start { align-self: start; color: var(--muted); font-size: 12px; }
+.gain-range input { width: 75px; margin-left: 4px; }
 .status, #equation-error, #gain-error { color: var(--curve-2); font-size: 12px; margin: 6px 0 0; }
 
 .locus-panel { margin-top: 12px; }
 .locus-header { flex-wrap: wrap; padding: 3px 3px 10px; }
 .locus-key { display: flex; flex-wrap: wrap; gap: 7px 15px; color: var(--muted); font-size: 12px; }
 .locus-key span { display: inline-flex; align-items: center; gap: 6px; }
+.locus-key [hidden] { display: none; }
 .faint-key::before, .bright-key::before { content: ""; width: 15px; height: 0; border-top: 3px dotted var(--curve-1); }
 .faint-key::before { opacity: .4; }
 .cross-key::before { content: "×"; font: 700 16px/1 ui-monospace, Consolas, monospace; color: var(--curve-1); }
+.pole-key::before { content: "×"; font: 700 16px/1 ui-monospace, Consolas, monospace; color: var(--muted); }
+.zero-key::before { content: ""; width: 8px; height: 8px; border: 1.5px solid var(--zero); border-radius: 50%; }
+.locus-body { display: grid; grid-template-columns: minmax(195px, 236px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.transfer-form { padding: 13px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.transfer-form h3 { margin: 0 0 9px; font-size: 15px; }
+.transfer-form h3 span { margin-left: 4px; color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
+.fraction { display: grid; gap: 5px; }
+.fraction label { color: var(--muted); font-size: 12px; }
+.fraction label[for="denominator"] { border-top: 1px solid var(--axis); margin-top: 4px; padding-top: 7px; }
+.fraction input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--plot); color: var(--ink); padding: 8px; font: 13px ui-monospace, Consolas, monospace; }
+.transfer-form .primary { margin-top: 10px; width: 100%; font-size: 13px; }
+.transfer-active { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
 .locus-chart { height: clamp(245px, 35vh, 350px); }
 
 @media (max-width: 890px) {
@@ -150,7 +167,7 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
   #root-status { grid-column: 1 / -1; }
 }
 @media (max-width: 620px) {
-  .planes.has-complex, .controls { grid-template-columns: minmax(0, 1fr); }
+  .planes.has-complex, .controls, .locus-body { grid-template-columns: minmax(0, 1fr); }
   .gain { border-left: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
   .chart { height: 300px; }
   .locus-chart { height: 245px; }
