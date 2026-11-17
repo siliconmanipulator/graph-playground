@@ -5,3 +5,5 @@ A dependency-free Cartesian polynomial plotter. Open `dist/index.html` or serve 
 Enter one polynomial per line. Use `X` for the horizontal variable and optional `K` for gain. For equations such as `X^100 + K = 0`, the graph shows the difference between the two sides. Parentheses, implicit multiplication, division by numeric constants, and nonnegative whole-number exponents are supported. Expressions are evaluated in their original factored form, without expanding powers or products.
 
 Drag to pan, scroll to zoom at the pointer, or use the graph buttons. With the graph focused, the arrow keys pan and +/− zoom.
+
+Real roots are marked with crosses on the Cartesian x-axis. A second plane appears when there are nonreal roots. The counts include multiplicity. The numerical solver handles general degrees through 256, with larger sparse powers and multiplicities supported by the algebraic paths. Ill-conditioned results that cannot be resolved are reported beside the graph.

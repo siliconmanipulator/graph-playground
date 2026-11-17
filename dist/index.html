@@ -9,6 +9,7 @@
   <title>Polynomial Plotter · Locus Lab</title>
   <link rel="stylesheet" href="./style.css">
   <script src="./math.js" defer></script>
+  <script src="./roots.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -23,6 +24,7 @@
       <p>Plot polynomials of any degree on the Cartesian plane.</p>
     </div>
     <div class="workspace">
+      <div class="planes" id="planes">
       <section class="plot" aria-labelledby="plot-title">
         <div class="plot-header">
           <h2 id="plot-title">Cartesian plane</h2>
@@ -39,8 +41,17 @@
           <p id="chart-help">Drag to pan. Scroll or use + and − to zoom.</p>
           <output id="coordinates" aria-label="Cursor coordinates"></output>
         </div>
-        <div id="legend" class="legend" aria-label="Plotted polynomials"></div>
+        <p class="root-count" id="real-count"></p>
       </section>
+      <section class="plot" id="complex-panel" aria-labelledby="complex-title" hidden>
+        <div class="plot-header"><h2 id="complex-title">Complex plane</h2></div>
+        <div class="chart">
+          <canvas id="complex-plot" aria-label="Nonreal roots on the complex plane"></canvas>
+        </div>
+        <p class="root-count" id="complex-count"></p>
+      </section>
+      <div id="legend" class="legend" aria-label="Plotted polynomials"></div>
+      </div>
       <aside class="controls">
         <form id="equation-form">
           <label for="equations">Polynomials</label>
