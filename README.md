@@ -1,7 +1,7 @@
-# Root Locus Lab
+# Locus Lab
 
-A dependency-free web app. Open `dist/index.html` directly or serve the `dist` folder with any static host.
+A dependency-free Cartesian polynomial plotter. Open `dist/index.html` or serve `dist` with any static host.
 
-Enter a quadratic in X with a constant leading coefficient and other coefficients that are at most linear in K. Supported syntax includes explicit multiplication, parentheses, and powers. Adjust gain from zero to Max K. The chart shows the entire selected interval, with the interval already traversed emphasized.
+Enter one polynomial per line. Use `X` for the horizontal variable and optional `K` for gain. For equations such as `X^100 + K = 0`, the graph shows the difference between the two sides. Parentheses, implicit multiplication, division by numeric constants, and nonnegative whole-number exponents are supported. Expressions are evaluated in their original factored form, without expanding powers or products.
 
-With GitHub Free, keep the source repo private and publish the contents of `dist/` using an external static host. The published browser code is visible to visitors.
+Drag to pan, scroll to zoom at the pointer, or use the graph buttons. With the graph focused, the arrow keys pan and +/− zoom.
