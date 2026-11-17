@@ -131,8 +131,8 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 .icon-button { width: 27px; height: 27px; padding: 0; font-size: 16px; line-height: 1; }
 .primary { background: var(--curve-1); color: var(--accent-ink); border-color: transparent; }
 .gain { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 13px; }
-#gain-value { width: 96px; color: var(--curve-1); text-align: right; }
-#gain { width: 100%; margin: 11px 0 7px; accent-color: var(--curve-1); cursor: pointer; }
+.gain-heading input { width: 87px; color: var(--curve-1); text-align: right; }
+.gain input[type="range"] { width: 100%; margin: 11px 0 7px; accent-color: var(--curve-1); cursor: pointer; }
 .gain-range label { color: var(--muted); font-size: 12px; min-width: 0; }
 .gain-start { align-self: start; color: var(--muted); font-size: 12px; }
 .gain-range input { width: 75px; margin-left: 4px; }
@@ -157,18 +157,17 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 .fraction label[for="denominator"] { border-top: 1px solid var(--axis); margin-top: 4px; padding-top: 7px; }
 .fraction input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--plot); color: var(--ink); padding: 8px; font: 13px ui-monospace, Consolas, monospace; }
 .transfer-form .primary { margin-top: 10px; width: 100%; font-size: 13px; }
-.transfer-active { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
-.locus-chart { height: clamp(245px, 35vh, 350px); }
+.locus-chart { height: clamp(305px, 45vh, 460px); }
 
 @media (max-width: 890px) {
   .workspace { grid-template-columns: minmax(0, 1fr); }
   .controls { grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .gain { margin: 0; padding: 0 0 0 12px; border-top: 0; border-left: 1px solid var(--line); }
+  .controls .gain { margin: 0; padding: 0 0 0 12px; border-top: 0; border-left: 1px solid var(--line); }
   #root-status { grid-column: 1 / -1; }
 }
 @media (max-width: 620px) {
   .planes.has-complex, .controls, .locus-body { grid-template-columns: minmax(0, 1fr); }
-  .gain { border-left: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
+  .controls .gain { border-left: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
   .chart { height: 300px; }
   .locus-chart { height: 245px; }
 }
