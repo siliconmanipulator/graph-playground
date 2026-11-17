@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="./style.css">
   <script src="./math.js" defer></script>
   <script src="./roots.js" defer></script>
+  <script src="./locus.js" defer></script>
   <script src="./app.js" defer></script>
 </head>
 <body>
@@ -31,54 +32,54 @@
           <div class="view-controls" role="group" aria-label="Graph view">
             <button id="zoom-out" type="button" class="button icon-button" aria-label="Zoom out" title="Zoom out">−</button>
             <button id="zoom-in" type="button" class="button icon-button" aria-label="Zoom in" title="Zoom in">+</button>
-            <button id="reset-view" type="button" class="button">Reset view</button>
+            <button id="reset-view" type="button" class="button icon-button" aria-label="Reset view" title="Reset view">↺</button>
           </div>
         </div>
         <div class="chart">
-          <canvas id="plot" tabindex="0" aria-label="Cartesian plot of the entered polynomials" aria-describedby="chart-help"></canvas>
+          <canvas id="plot" tabindex="0" aria-label="Cartesian plot. Drag or use the arrow keys to pan. Scroll or use plus and minus to zoom."></canvas>
         </div>
-        <div class="plot-footer">
-          <p id="chart-help">Drag to pan. Scroll or use + and − to zoom.</p>
-          <output id="coordinates" aria-label="Cursor coordinates"></output>
-        </div>
-        <p class="root-count" id="real-count"></p>
+        <details class="root-detail" id="real-detail"><summary>Root coordinates</summary><ul id="real-values"></ul></details>
       </section>
       <section class="plot" id="complex-panel" aria-labelledby="complex-title" hidden>
         <div class="plot-header"><h2 id="complex-title">Complex plane</h2></div>
         <div class="chart">
           <canvas id="complex-plot" aria-label="Nonreal roots on the complex plane"></canvas>
         </div>
-        <p class="root-count" id="complex-count"></p>
+        <details class="root-detail" id="complex-detail"><summary>Root coordinates</summary><ul id="complex-values"></ul></details>
       </section>
-      <div id="legend" class="legend" aria-label="Plotted polynomials"></div>
       </div>
       <aside class="controls">
         <form id="equation-form">
           <label for="equations">Polynomials</label>
-          <textarea id="equations" rows="4" maxlength="6006" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="equation-hint equation-error">X^2 + K = 0</textarea>
-          <p id="equation-hint">One per line, up to six. Use X for the variable and K for gain.</p>
+          <div class="editor">
+            <textarea id="equations" rows="3" maxlength="6006" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="equation-hint equation-error">X^2 + K = 0</textarea>
+            <div class="editor-footer"><span id="equation-hint">One polynomial per line</span><button class="button primary" type="submit">Plot</button></div>
+          </div>
           <p id="equation-error" role="alert" hidden></p>
-          <button class="button primary" type="submit">Plot</button>
         </form>
-        <div class="examples" aria-label="Example polynomials">
-          <button class="button chip" type="button" data-equation="X^2 + K = 0">X² + K</button>
-          <button class="button chip" type="button" data-equation="(X + 2)X(X - 2) + K">(X + 2)X(X − 2) + K</button>
-          <button class="button chip" type="button" data-equation="X^100 + K = 0">X¹⁰⁰ + K</button>
-        </div>
         <section class="gain" aria-label="Gain control">
           <div class="gain-heading">
             <label for="gain">Gain <i>K</i></label>
-            <input id="gain-value" type="number" step="any" value="0" aria-label="Exact gain K">
+            <input id="gain-value" type="number" step="0.001" value="0" aria-label="Exact gain K">
           </div>
-          <input id="gain" type="range" min="-25" max="25" step="any" value="0">
+          <input id="gain" type="range" min="-25" max="25" step="0.001" value="0">
           <div class="gain-range">
-            <label for="gain-min">Min <input id="gain-min" type="number" step="any" value="-25"></label>
-            <label for="gain-max">Max <input id="gain-max" type="number" step="any" value="25"></label>
+            <label for="gain-min">Min <input id="gain-min" type="number" step="0.001" value="-25"></label>
+            <label for="gain-max">Max <input id="gain-max" type="number" step="0.001" value="25"></label>
           </div>
           <p id="gain-error" role="alert" hidden></p>
         </section>
+        <p id="root-status" class="status" role="status" hidden></p>
       </aside>
     </div>
+    <section class="locus-panel" aria-labelledby="locus-title">
+      <div class="locus-header">
+        <h2 id="locus-title">Root locus</h2>
+        <div class="locus-key"><span class="faint-key">Full range</span><span class="bright-key" id="active-range">0 → 0</span><span class="cross-key">Current roots</span></div>
+      </div>
+      <div class="chart locus-chart"><canvas id="locus-plot" aria-label="Sampled root locus in the complex plane"></canvas></div>
+      <p id="locus-status" class="status" role="status" hidden></p>
+    </section>
   </main>
 </div>
 </body>
