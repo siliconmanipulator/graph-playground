@@ -15,8 +15,8 @@ const Polynomial = (() => {
     const take = () => tokens[index++];
     const number = token => token !== undefined && /^[\d.]/.test(token) && Number.isFinite(Number(token));
     const constant = value => ({value, evaluate: () => value});
-    const x = {evaluate: value => value};
-    const k = {evaluate: (_, gain) => gain};
+    const x = {variable: "x", evaluate: value => value};
+    const k = {variable: "k", evaluate: (_, gain) => gain};
     const operations = {
       "+": (a, b) => a + b,
       "-": (a, b) => a - b,
@@ -32,13 +32,13 @@ const Polynomial = (() => {
         return constant(value);
       }
       if (op === "*") {
-        return {evaluate: (x, k) => {
+        return {op, left, right, evaluate: (x, k) => {
           const a = left.evaluate(x, k);
           const b = right.evaluate(x, k);
           return a === 0 || b === 0 ? 0 : a * b;
         }};
       }
-      return {evaluate: (x, k) => operation(left.evaluate(x, k), right.evaluate(x, k))};
+      return {op, left, right, evaluate: (x, k) => operation(left.evaluate(x, k), right.evaluate(x, k))};
     }
     function atom() {
       const token = take();
@@ -99,7 +99,7 @@ const Polynomial = (() => {
       polynomial = combine("-", polynomial, sum());
     }
     if (peek() !== undefined) throw new Error("Unexpected “" + peek() + "”. Check the polynomial syntax.");
-    return polynomial.evaluate;
+    return Object.assign((x, k) => polynomial.evaluate(x, k), {tree: polynomial});
   }
   return {compile};
 })();

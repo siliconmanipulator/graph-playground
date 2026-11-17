@@ -3,6 +3,9 @@
 const byId = id => document.getElementById(id);
 const canvas = byId("plot");
 const ctx = canvas.getContext("2d");
+const complexCanvas = byId("complex-plot");
+const complexCtx = complexCanvas.getContext("2d");
+const complexPanel = byId("complex-panel");
 const input = byId("equations");
 const gainSlider = byId("gain");
 const gainField = byId("gain-value");
@@ -23,6 +26,10 @@ let zoom = 1;
 let frame = 0;
 let pointer = null;
 let drag = null;
+let realRoots = [];
+let complexRoots = [];
+let rootResultsDirty = true;
+let manualView = false;
 
 function format(value) {
   if (value === 0) return "0";
@@ -64,6 +71,7 @@ function applyPolynomials(resetView = false) {
     input.removeAttribute("aria-invalid");
     error.hidden = true;
     if (resetView) reset();
+    rootResultsDirty = true;
     updateLegend();
     scheduleDraw();
   } catch (problem) {
@@ -99,8 +107,111 @@ function resize() {
   scheduleDraw();
 }
 
+function rootCount(roots) {
+  return roots.reduce((total, root) => total + root.count, 0);
+}
+
+function updateRoots() {
+  rootResultsDirty = false;
+  realRoots = [];
+  complexRoots = [];
+  const messages = [];
+  for (const [index, curve] of curves.entries()) {
+    try {
+      const roots = PolynomialRoots.solve(curve.evaluate, gain);
+      if (!roots) {
+        messages.push("Polynomial " + (index + 1) + " is zero for every X.");
+        continue;
+      }
+      for (const root of roots) {
+        (root.im === 0 ? realRoots : complexRoots).push({...root, index});
+      }
+    } catch (problem) {
+      messages.push("Polynomial " + (index + 1) + " · " + problem.message);
+    }
+  }
+  const real = rootCount(realRoots);
+  const nonreal = rootCount(complexRoots);
+  byId("real-count").textContent = (real === 1 ? "1 real root." : real + " real roots.") +
+    (messages.length ? " " + messages.join(" ") : "");
+  byId("complex-count").textContent = nonreal + " nonreal roots.";
+  complexPanel.hidden = !nonreal;
+  byId("planes").classList.toggle("has-complex", nonreal > 0);
+  fitRealRoots();
+}
+
+function fitRealRoots() {
+  if (manualView) return;
+  for (const root of realRoots) {
+    if (Math.abs(root.re) * zoom > 3.5) zoom = 3.5 / Math.abs(root.re);
+  }
+}
+
+function cross(context, x, y, stroke, background, radius) {
+  context.beginPath();
+  context.moveTo(x - radius, y - radius);
+  context.lineTo(x + radius, y + radius);
+  context.moveTo(x - radius, y + radius);
+  context.lineTo(x + radius, y - radius);
+  context.lineCap = "round";
+  context.strokeStyle = background;
+  context.lineWidth = 4.5;
+  context.stroke();
+  context.strokeStyle = stroke;
+  context.lineWidth = 2.2;
+  context.stroke();
+}
+
+function drawComplex(color) {
+  if (complexPanel.hidden) return;
+  const {width, height} = complexCanvas.getBoundingClientRect();
+  if (!width || !height) return;
+  const density = Math.min(window.devicePixelRatio || 1, 3);
+  if (complexCanvas.width !== Math.round(width * density) || complexCanvas.height !== Math.round(height * density)) {
+    complexCanvas.width = Math.round(width * density);
+    complexCanvas.height = Math.round(height * density);
+  }
+  complexCtx.setTransform(density, 0, 0, density, 0, 0);
+  complexCtx.clearRect(0, 0, width, height);
+  const left = 51, right = width - 21, top = 25, bottom = height - 32;
+  const originX = (left + right) / 2, originY = (top + bottom) / 2;
+  const spacing = Math.min(right - left, bottom - top) / 5;
+  let largest = 0;
+  for (const {re, im} of complexRoots) largest = Math.max(largest, Math.abs(re), Math.abs(im));
+  const step = largest > 1e-290 && largest < 1e290 ? gridStep(largest / 2) : largest;
+  const x = re => originX + re / step * spacing;
+  const y = im => originY - im / step * spacing;
+  complexCtx.font = "11px ui-monospace, Consolas, monospace";
+  complexCtx.fillStyle = color("--muted");
+  complexCtx.lineWidth = 1;
+  for (let tick = -2; tick <= 2; tick++) {
+    const px = originX + tick * spacing, py = originY - tick * spacing;
+    complexCtx.strokeStyle = color(tick ? "--grid" : "--axis");
+    complexCtx.beginPath();
+    complexCtx.moveTo(px, top);
+    complexCtx.lineTo(px, bottom);
+    complexCtx.moveTo(left, py);
+    complexCtx.lineTo(right, py);
+    complexCtx.stroke();
+    const value = tick * step;
+    if (Number.isFinite(value)) {
+      complexCtx.textAlign = "center";
+      complexCtx.fillText(format(value), px, bottom + 17);
+      complexCtx.textAlign = "right";
+      complexCtx.fillText(format(value), left - 7, py + 4);
+    }
+  }
+  complexCtx.fillStyle = color("--ink");
+  complexCtx.fillText("Re", right, bottom + 17);
+  complexCtx.textAlign = "left";
+  complexCtx.fillText("Im", left, top - 7);
+  const radius = complexRoots.length > 60 ? 3 : 4;
+  for (const root of complexRoots) cross(complexCtx, x(root.re), y(root.im), color(colors[root.index]), color("--plot"), radius);
+}
+
 function draw() {
   frame = 0;
+  if (rootResultsDirty) updateRoots();
   if (width < 100 || height < 100) return;
   const color = colorStyles();
   const left = width < 380 ? 52 : 61;
@@ -127,6 +238,12 @@ function draw() {
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
     ctx.stroke();
+  }
+
+  for (const root of realRoots) {
+    const x = pixelX(root.re);
+    const y = pixelY(0);
+    if (inChart({x, y})) cross(ctx, x, y, color(colors[root.index]), color("--plot"), 4);
   }
 
   const grid = color("--grid");
@@ -210,6 +327,7 @@ function draw() {
     coordinates.value = "";
   }
   ctx.restore();
+  drawComplex(color);
 }
 
 function inChart({x, y}) {
@@ -224,12 +342,15 @@ function position(event) {
 function reset() {
   centerX = centerY = 0;
   zoom = 1;
+  manualView = false;
+  fitRealRoots();
   scheduleDraw();
 }
 
 function zoomBy(factor, anchor) {
   if (!chart) return;
-  const next = Math.min(1e7, Math.max(1e-7, zoom * factor));
+  manualView = true;
+  const next = Math.min(1e7, Math.max(Math.min(1e-7, zoom), zoom * factor));
   if (anchor && inChart(anchor)) {
     centerX += (chart.worldX(anchor.x) - centerX) * (1 - zoom / next);
     centerY += (chart.worldY(anchor.y) - centerY) * (1 - zoom / next);
@@ -248,6 +369,7 @@ canvas.addEventListener("pointerdown", event => {
 canvas.addEventListener("pointermove", event => {
   pointer = position(event);
   if (drag && drag.id === event.pointerId) {
+    manualView = true;
     centerX = drag.centerX - (pointer.x - drag.point.x) / drag.scale;
     centerY = drag.centerY + (pointer.y - drag.point.y) / drag.scale;
   }
@@ -283,6 +405,7 @@ canvas.addEventListener("keydown", event => {
     case "-": zoomBy(1 / 1.35); break;
     default: return;
   }
+  manualView = true;
   event.preventDefault();
   scheduleDraw();
 });
@@ -292,6 +415,7 @@ byId("reset-view").addEventListener("click", reset);
 
 function setGain(value) {
   gain = Math.max(gainMin, Math.min(gainMax, value));
+  rootResultsDirty = true;
   gainField.value = gain;
   gainSlider.value = gain;
   gainSlider.setAttribute("aria-valuetext", format(gain));
