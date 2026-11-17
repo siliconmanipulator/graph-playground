@@ -6,12 +6,14 @@ const ctx = canvas.getContext("2d");
 const complexCanvas = byId("complex-plot");
 const complexCtx = complexCanvas.getContext("2d");
 const complexPanel = byId("complex-panel");
+const locusCanvas = byId("locus-plot");
+const locusCtx = locusCanvas.getContext("2d");
 const input = byId("equations");
 const gainSlider = byId("gain");
 const gainField = byId("gain-value");
 const minField = byId("gain-min");
 const maxField = byId("gain-max");
-const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 4, useGrouping: false});
+const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping: false});
 const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
 let curves = [];
 let gain = 0;
@@ -30,30 +32,84 @@ let realRoots = [];
 let complexRoots = [];
 let rootResultsDirty = true;
 let manualView = false;
+let sweepSamples = [];
+let sweepWorker = null;
+let sweepRevision = 0;
 
 function format(value) {
   if (value === 0) return "0";
   const magnitude = Math.abs(value);
-  const formatted = magnitude < .0001 || magnitude >= 100000
+  const formatted = magnitude < .001 || magnitude >= 100000
     ? value.toExponential(2)
     : numberFormat.format(value);
   return formatted.replace(/^-/, "−");
 }
 
-function updateLegend() {
-  const legend = byId("legend");
-  const entries = curves.map(({source}, index) => {
-    const entry = document.createElement("span");
-    const swatch = document.createElement("i");
-    swatch.style.backgroundColor = "var(" + colors[index] + ")";
-    swatch.setAttribute("aria-hidden", "true");
-    entry.append(swatch, source);
-    return entry;
-  });
-  legend.replaceChildren(...entries);
+function rootLabel(root) {
+  const {re, im, count} = root;
+  if (!im) return format(re) + (count > 1 ? " ×" + count : "");
+  const imaginary = format(Math.abs(im)) + "i";
+  const label = re ? format(re) + (im < 0 ? " − " : " + ") + imaginary : (im < 0 ? "−" : "") + imaginary;
+  return label + (count > 1 ? " ×" + count : "");
 }
 
-function applyPolynomials(resetView = false) {
+function updateRootList(detail, list, roots) {
+  if (!byId(detail).open) return;
+  const items = roots.map(root => {
+    const item = document.createElement("li");
+    const marker = document.createElement("span");
+    marker.style.color = "var(" + colors[root.index] + ")";
+    marker.setAttribute("aria-hidden", "true");
+    marker.textContent = "×";
+    item.append(marker, rootLabel(root));
+    return item;
+  });
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "No roots in this plane.";
+    items.push(empty);
+  }
+  byId(list).replaceChildren(...items);
+}
+
+function requestSweep() {
+  const revision = ++sweepRevision;
+  sweepSamples = [];
+  sweepWorker?.terminate();
+  sweepWorker = null;
+  const options = {sources: curves.map(curve => curve.source), min: gainMin, max: gainMax};
+  const status = byId("locus-status");
+  status.textContent = "Sampling the gain range…";
+  status.hidden = false;
+  const receive = ({samples, done, skipped}) => {
+    if (revision !== sweepRevision) return;
+    sweepSamples.push(...samples);
+    if (done) {
+      status.hidden = !skipped;
+      status.textContent = skipped ? "Some gains could not be solved reliably." : "";
+      sweepWorker?.terminate();
+      sweepWorker = null;
+    }
+    scheduleDraw();
+  };
+  const fallback = () => {
+    if (revision !== sweepRevision) return;
+    sweepWorker?.terminate();
+    sweepWorker = null;
+    sweepSamples = [];
+    Sweep.sample(options, receive, () => revision !== sweepRevision);
+  };
+  try {
+    sweepWorker = new Worker("./locus.js");
+    sweepWorker.addEventListener("message", event => receive(event.data));
+    sweepWorker.addEventListener("error", fallback, {once: true});
+    sweepWorker.postMessage(options);
+  } catch {
+    fallback();
+  }
+}
+
+function applyPolynomials() {
   const sources = input.value.split(/\r?\n/)
     .map((source, index) => ({source: source.trim(), line: index + 1}))
     .filter(({source}) => source);
@@ -70,9 +126,9 @@ function applyPolynomials(resetView = false) {
     });
     input.removeAttribute("aria-invalid");
     error.hidden = true;
-    if (resetView) reset();
+    reset();
     rootResultsDirty = true;
-    updateLegend();
+    requestSweep();
     scheduleDraw();
   } catch (problem) {
     input.setAttribute("aria-invalid", "true");
@@ -107,10 +163,6 @@ function resize() {
   scheduleDraw();
 }
 
-function rootCount(roots) {
-  return roots.reduce((total, root) => total + root.count, 0);
-}
-
 function updateRoots() {
   rootResultsDirty = false;
   realRoots = [];
@@ -130,13 +182,15 @@ function updateRoots() {
       messages.push("Polynomial " + (index + 1) + " · " + problem.message);
     }
   }
-  const real = rootCount(realRoots);
-  const nonreal = rootCount(complexRoots);
-  byId("real-count").textContent = (real === 1 ? "1 real root." : real + " real roots.") +
-    (messages.length ? " " + messages.join(" ") : "");
-  byId("complex-count").textContent = nonreal + " nonreal roots.";
-  complexPanel.hidden = !nonreal;
-  byId("planes").classList.toggle("has-complex", nonreal > 0);
+  const status = byId("root-status");
+  status.textContent = messages.join(" ");
+  status.hidden = !messages.length;
+  complexPanel.hidden = !complexRoots.length;
+  byId("planes").classList.toggle("has-complex", complexRoots.length > 0);
+  realRoots.sort((a, b) => a.index - b.index || a.re - b.re);
+  complexRoots.sort((a, b) => a.index - b.index || a.re - b.re || b.im - a.im);
+  updateRootList("real-detail", "real-values", realRoots);
+  updateRootList("complex-detail", "complex-values", complexRoots);
   fitRealRoots();
 }
 
@@ -162,53 +216,145 @@ function cross(context, x, y, stroke, background, radius) {
   context.stroke();
 }
 
-function drawComplex(color) {
-  if (complexPanel.hidden) return;
-  const {width, height} = complexCanvas.getBoundingClientRect();
-  if (!width || !height) return;
-  const density = Math.min(window.devicePixelRatio || 1, 3);
-  if (complexCanvas.width !== Math.round(width * density) || complexCanvas.height !== Math.round(height * density)) {
-    complexCanvas.width = Math.round(width * density);
-    complexCanvas.height = Math.round(height * density);
-  }
-  complexCtx.setTransform(density, 0, 0, density, 0, 0);
-  complexCtx.clearRect(0, 0, width, height);
-  const left = 51, right = width - 21, top = 25, bottom = height - 32;
-  const originX = (left + right) / 2, originY = (top + bottom) / 2;
-  const spacing = Math.min(right - left, bottom - top) / 5;
-  let largest = 0;
-  for (const {re, im} of complexRoots) largest = Math.max(largest, Math.abs(re), Math.abs(im));
-  const step = largest > 1e-290 && largest < 1e290 ? gridStep(largest / 2) : largest;
-  const x = re => originX + re / step * spacing;
-  const y = im => originY - im / step * spacing;
-  complexCtx.font = "11px ui-monospace, Consolas, monospace";
-  complexCtx.fillStyle = color("--muted");
-  complexCtx.lineWidth = 1;
-  for (let tick = -2; tick <= 2; tick++) {
-    const px = originX + tick * spacing, py = originY - tick * spacing;
-    complexCtx.strokeStyle = color(tick ? "--grid" : "--axis");
-    complexCtx.beginPath();
-    complexCtx.moveTo(px, top);
-    complexCtx.lineTo(px, bottom);
-    complexCtx.moveTo(left, py);
-    complexCtx.lineTo(right, py);
-    complexCtx.stroke();
-    const value = tick * step;
-    if (Number.isFinite(value)) {
-      complexCtx.textAlign = "center";
-      complexCtx.fillText(format(value), px, bottom + 17);
-      complexCtx.textAlign = "right";
-      complexCtx.fillText(format(value), left - 7, py + 4);
-    }
-  }
-  complexCtx.fillStyle = color("--ink");
-  complexCtx.fillText("Re", right, bottom + 17);
-  complexCtx.textAlign = "left";
-  complexCtx.fillText("Im", left, top - 7);
-  const radius = complexRoots.length > 60 ? 3 : 4;
-  for (const root of complexRoots) cross(complexCtx, x(root.re), y(root.im), color(colors[root.index]), color("--plot"), radius);
+function onSelectedSweep(k) {
+  const start = Sweep.anchor(gainMin, gainMax);
+  return k >= Math.min(start, gain) && k <= Math.max(start, gain);
 }
 
+function paintDots(context, project, accepts, color) {
+  const {clientWidth, clientHeight} = context.canvas;
+  const cells = new Map();
+  for (const sample of sweepSamples) {
+    const active = onSelectedSweep(sample.k);
+    for (const root of sample.roots) {
+      if (!accepts(root)) continue;
+      const {x, y} = project(root);
+      if (!Number.isFinite(x) || !Number.isFinite(y) ||
+          x < 0 || x >= clientWidth || y < 0 || y >= clientHeight) continue;
+      const key = root.index + ":" + Math.floor(x / 5) + ":" + Math.floor(y / 5);
+      if (!cells.has(key) || (active && !cells.get(key).active)) {
+        cells.set(key, {x, y, index: root.index, active});
+      }
+    }
+  }
+  const layers = Array.from({length: colors.length * 2}, () => []);
+  for (const dot of cells.values()) layers[dot.index + (dot.active ? colors.length : 0)].push(dot);
+  context.save();
+  for (const [index, dots] of layers.entries()) {
+    if (!dots.length) continue;
+    const active = index >= colors.length;
+    const radius = active ? 1.65 : 1.05;
+    context.fillStyle = color(colors[index % colors.length]);
+    context.globalAlpha = active ? .94 : .29;
+    context.beginPath();
+    for (const {x, y} of dots) {
+      context.moveTo(x + radius, y);
+      context.arc(x, y, radius, 0, 2 * Math.PI);
+    }
+    context.fill();
+  }
+  context.restore();
+}
+
+function paintMarkers(context, roots, project, bounds, color, withLabels = true) {
+  const visible = [];
+  for (const root of roots) {
+    const {x, y} = project(root);
+    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) continue;
+    const stroke = color(colors[root.index]);
+    cross(context, x, y, stroke, color("--plot"), roots.length > 60 ? 3 : 4);
+    visible.push({x, y, root, stroke});
+  }
+  if (!withLabels || visible.length > 16) return;
+  const occupied = visible.map(({x, y}) => ({x: x - 6, y: y - 6, w: 12, h: 12}));
+  const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  context.font = "600 11px ui-monospace, Consolas, monospace";
+  context.textAlign = "left";
+  for (const {x, y, root, stroke} of visible) {
+    const label = rootLabel(root);
+    const w = Math.ceil(context.measureText(label).width) + 8;
+    const h = 17;
+    const labelX = Math.max(bounds.left + 1, Math.min(bounds.right - w - 1, x - w / 2));
+    const candidates = [
+      {x: labelX, y: y - h - 8, w, h},
+      {x: labelX, y: y + 8, w, h},
+      {x: x + 8, y: y - h / 2, w, h},
+      {x: x - w - 8, y: y - h / 2, w, h},
+    ];
+    const box = candidates.find(box => box.x >= bounds.left && box.x + w <= bounds.right &&
+      box.y >= bounds.top && box.y + h <= bounds.bottom && !occupied.some(other => intersects(box, other)));
+    if (!box) continue;
+    occupied.push(box);
+    context.fillStyle = color("--plot");
+    context.fillRect(box.x, box.y, w, h);
+    context.fillStyle = stroke;
+    context.fillText(label, box.x + 4, box.y + 12);
+  }
+}
+
+function drawRootPlane(canvas, context, roots, accepts, color, withLabels) {
+  const {width, height} = canvas.getBoundingClientRect();
+  if (width < 100 || height < 100) return;
+  const density = Math.min(window.devicePixelRatio || 1, 3);
+  if (canvas.width !== Math.round(width * density) || canvas.height !== Math.round(height * density)) {
+    canvas.width = Math.round(width * density);
+    canvas.height = Math.round(height * density);
+  }
+  context.setTransform(density, 0, 0, density, 0, 0);
+  context.clearRect(0, 0, width, height);
+  const left = 47, right = width - 19, top = 24, bottom = height - 31;
+  const halfWidth = (right - left) / 2, halfHeight = (bottom - top) / 2;
+  const originX = left + halfWidth, originY = top + halfHeight;
+  const halfSpan = Math.min(halfWidth, halfHeight);
+  let extent = 0;
+  function include({re, im}) {
+    extent = Math.max(extent, Math.abs(re) * (halfSpan / halfWidth), Math.abs(im) * (halfSpan / halfHeight));
+  }
+  for (const root of roots) include(root);
+  for (const sample of sweepSamples) for (const root of sample.roots) if (accepts(root)) include(root);
+  extent ||= 2;
+  const spacing = halfSpan * .81;
+  const x = re => originX + re / extent * spacing;
+  const y = im => originY - im / extent * spacing;
+  const ideal = extent * (47 / spacing);
+  const step = ideal > 1e-290 && ideal < 1e290 ? gridStep(ideal) : extent;
+  const ticksX = Math.min(50, Math.floor(halfWidth / spacing * (extent / step)));
+  const ticksY = Math.min(50, Math.floor(halfHeight / spacing * (extent / step)));
+  context.font = "11px ui-monospace, Consolas, monospace";
+  context.fillStyle = color("--muted");
+  context.lineCap = "butt";
+  context.lineWidth = 1;
+  function line(x0, y0, x1, y1, tick) {
+    context.strokeStyle = color(tick ? "--grid" : "--axis");
+    context.beginPath();
+    context.moveTo(x0, y0);
+    context.lineTo(x1, y1);
+    context.stroke();
+  }
+  context.textAlign = "center";
+  for (let tick = -ticksX; tick <= ticksX; tick++) {
+    const value = tick * step;
+    if (!Number.isFinite(value)) continue;
+    const px = x(value);
+    line(px, top, px, bottom, tick);
+    if (px < right - 22) context.fillText(format(value), px, bottom + 17);
+  }
+  context.textAlign = "right";
+  for (let tick = -ticksY; tick <= ticksY; tick++) {
+    const value = tick * step;
+    if (!Number.isFinite(value)) continue;
+    const py = y(value);
+    line(left, py, right, py, tick);
+    context.fillText(format(value), left - 6, py + 4);
+  }
+  context.fillStyle = color("--ink");
+  context.fillText("Re", right, bottom + 17);
+  context.textAlign = "left";
+  context.fillText("Im", left, top - 7);
+  const project = root => ({x: x(root.re), y: y(root.im)});
+  paintDots(context, project, accepts, color);
+  paintMarkers(context, roots, project, {left, right, top, bottom}, color, withLabels);
+}
 function draw() {
   frame = 0;
   if (rootResultsDirty) updateRoots();
@@ -238,12 +384,6 @@ function draw() {
     ctx.moveTo(x0, y0);
     ctx.lineTo(x1, y1);
     ctx.stroke();
-  }
-
-  for (const root of realRoots) {
-    const x = pixelX(root.re);
-    const y = pixelY(0);
-    if (inChart({x, y})) cross(ctx, x, y, color(colors[root.index]), color("--plot"), 4);
   }
 
   const grid = color("--grid");
@@ -316,18 +456,18 @@ function draw() {
     ctx.stroke();
   }
 
-  const coordinates = byId("coordinates");
   if (pointer && !drag && inChart(pointer)) {
     ctx.setLineDash([4, 4]);
     line(pointer.x, top, pointer.x, bottom, axis);
     line(left, pointer.y, right, pointer.y, axis);
     ctx.setLineDash([]);
-    coordinates.value = "X " + format(worldX(pointer.x)) + " · Y " + format(worldY(pointer.y));
-  } else {
-    coordinates.value = "";
   }
+  const project = root => ({x: pixelX(root.re), y: pixelY(0)});
+  paintDots(ctx, project, root => root.im === 0, color);
+  paintMarkers(ctx, realRoots, project, {left, right, top, bottom}, color);
   ctx.restore();
-  drawComplex(color);
+  if (!complexPanel.hidden) drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color, true);
+  drawRootPlane(locusCanvas, locusCtx, realRoots.concat(complexRoots), () => true, color, false);
 }
 
 function inChart({x, y}) {
@@ -414,12 +554,17 @@ byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
 byId("reset-view").addEventListener("click", reset);
 
 function setGain(value) {
-  gain = Math.max(gainMin, Math.min(gainMax, value));
+  gain = Math.max(gainMin, Math.min(gainMax, roundGain(value)));
   rootResultsDirty = true;
   gainField.value = gain;
   gainSlider.value = gain;
-  gainSlider.setAttribute("aria-valuetext", format(gain));
+  gainSlider.setAttribute("aria-valuetext", String(gain));
+  byId("active-range").textContent = "K " + format(Sweep.anchor(gainMin, gainMax)) + " → " + format(gain);
   scheduleDraw();
+}
+
+function roundGain(value) {
+  return Number(value.toFixed(3));
 }
 
 gainSlider.addEventListener("input", () => setGain(gainSlider.valueAsNumber));
@@ -427,8 +572,8 @@ gainField.addEventListener("change", () => {
   setGain(Number.isFinite(gainField.valueAsNumber) ? gainField.valueAsNumber : gain);
 });
 function setRange() {
-  const lower = minField.valueAsNumber;
-  const upper = maxField.valueAsNumber;
+  const lower = roundGain(minField.valueAsNumber);
+  const upper = roundGain(maxField.valueAsNumber);
   const error = byId("gain-error");
   if (!Number.isFinite(lower) || !Number.isFinite(upper) || !Number.isFinite(upper - lower) || lower >= upper) {
     error.textContent = "Enter a finite range with Min below Max.";
@@ -438,10 +583,12 @@ function setRange() {
   error.hidden = true;
   gainMin = lower;
   gainMax = upper;
+  minField.value = lower;
+  maxField.value = upper;
   gainSlider.min = lower;
   gainSlider.max = upper;
-  gainSlider.step = "any";
   setGain(gain);
+  requestSweep();
 }
 minField.addEventListener("change", setRange);
 maxField.addEventListener("change", setRange);
@@ -456,12 +603,8 @@ input.addEventListener("keydown", event => {
     applyPolynomials();
   }
 });
-for (const button of document.querySelectorAll("[data-equation]")) {
-  button.addEventListener("click", () => {
-    input.value = button.dataset.equation;
-    applyPolynomials(true);
-  });
-}
+byId("real-detail").addEventListener("toggle", () => updateRootList("real-detail", "real-values", realRoots));
+byId("complex-detail").addEventListener("toggle", () => updateRootList("complex-detail", "complex-values", complexRoots));
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
@@ -478,5 +621,7 @@ byId("theme").addEventListener("click", () => {
 try { setTheme(localStorage.getItem("locus-theme") === "light" ? "light" : "dark"); } catch {}
 
 applyPolynomials();
+setGain(gain);
 resize();
 new ResizeObserver(resize).observe(canvas);
+new ResizeObserver(scheduleDraw).observe(locusCanvas);
