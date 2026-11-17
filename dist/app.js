@@ -11,13 +11,11 @@ const locusCtx = locusCanvas.getContext("2d");
 const input = byId("equations");
 const gainSlider = byId("gain");
 const gainField = byId("gain-value");
-const minField = byId("gain-min");
 const maxField = byId("gain-max");
 const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping: false});
 const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
 let curves = [];
 let gain = 0;
-let gainMin = -25;
 let gainMax = 25;
 let width = 0;
 let height = 0;
@@ -35,6 +33,9 @@ let manualView = false;
 let sweepSamples = [];
 let sweepWorker = null;
 let sweepRevision = 0;
+let landmarks = [];
+let transferMode = false;
+const markerPointers = new WeakMap();
 
 function format(value) {
   if (value === 0) return "0";
@@ -77,7 +78,7 @@ function requestSweep() {
   sweepSamples = [];
   sweepWorker?.terminate();
   sweepWorker = null;
-  const options = {sources: curves.map(curve => curve.source), min: gainMin, max: gainMax};
+  const options = {sources: curves.map(curve => curve.source), max: gainMax};
   const status = byId("locus-status");
   status.textContent = "Sampling the gain range…";
   status.hidden = false;
@@ -117,7 +118,7 @@ function applyPolynomials() {
   try {
     if (!sources.length) throw new Error("Enter a polynomial to plot.");
     if (sources.length > colors.length) throw new Error("Enter up to six polynomials.");
-    curves = sources.map(({source, line}) => {
+    const nextCurves = sources.map(({source, line}) => {
       try {
         return {source, evaluate: Polynomial.compile(source)};
       } catch (error) {
@@ -126,15 +127,79 @@ function applyPolynomials() {
     });
     input.removeAttribute("aria-invalid");
     error.hidden = true;
-    reset();
-    rootResultsDirty = true;
-    requestSweep();
-    scheduleDraw();
+    showCurves(nextCurves);
   } catch (problem) {
     input.setAttribute("aria-invalid", "true");
     error.textContent = problem.message;
     error.hidden = false;
   }
+}
+
+function showCurves(nextCurves, transferLandmarks = null) {
+  curves = nextCurves;
+  transferMode = transferLandmarks !== null;
+  landmarks = transferLandmarks ?? [];
+  for (const id of ["transfer-active", "polynomial-mode", "landmarks"]) byId(id).hidden = !transferLandmarks;
+  byId("pole-key").hidden = !landmarks.some(root => root.kind === "Pole");
+  byId("zero-key").hidden = !landmarks.some(root => root.kind === "Zero");
+  updateLandmarkList();
+  reset();
+  rootResultsDirty = true;
+  requestSweep();
+  scheduleDraw();
+}
+
+function readTransferPolynomial(id, name) {
+  const field = byId(id);
+  const value = field.value.trim();
+  if (!value || value.length > 450 || /[xk=]/i.test(value)) {
+    field.setAttribute("aria-invalid", "true");
+    throw new Error(name + " must be a polynomial in s, without K or an equals sign.");
+  }
+  try {
+    const source = value.replace(/s/gi, "X");
+    const roots = PolynomialRoots.solve(Polynomial.compile(source), 0);
+    if (!roots) throw new Error("The zero polynomial has no discrete root locations.");
+    return {source, roots};
+  } catch (problem) {
+    field.setAttribute("aria-invalid", "true");
+    throw new Error(name + " · " + problem.message);
+  }
+}
+
+function applyTransfer(event) {
+  event.preventDefault();
+  const error = byId("transfer-error");
+  for (const id of ["numerator", "denominator"]) byId(id).removeAttribute("aria-invalid");
+  try {
+    const numerator = readTransferPolynomial("numerator", "Numerator");
+    const denominator = readTransferPolynomial("denominator", "Denominator");
+    const source = "(" + denominator.source + ") + K*(" + numerator.source + ")";
+    const fixed = [
+      ...denominator.roots.map(root => ({...root, kind: "Pole", index: 0})),
+      ...numerator.roots.map(root => ({...root, kind: "Zero", index: 0})),
+    ];
+    showCurves([{source, evaluate: Polynomial.compile(source)}], fixed);
+    error.hidden = true;
+  } catch (problem) {
+    error.textContent = problem.message;
+    error.hidden = false;
+  }
+}
+
+function updateLandmarkList() {
+  if (!byId("landmarks").open) return;
+  const items = landmarks.map(root => {
+    const item = document.createElement("li");
+    item.textContent = (root.kind === "Zero" ? "○ " : "× ") + root.kind + " " + rootLabel(root);
+    return item;
+  });
+  if (!items.length) {
+    const item = document.createElement("li");
+    item.textContent = "No finite poles or zeros.";
+    items.push(item);
+  }
+  byId("landmark-values").replaceChildren(...items);
 }
 
 function colorStyles() {
@@ -217,8 +282,7 @@ function cross(context, x, y, stroke, background, radius) {
 }
 
 function onSelectedSweep(k) {
-  const start = Sweep.anchor(gainMin, gainMax);
-  return k >= Math.min(start, gain) && k <= Math.max(start, gain);
+  return k <= gain;
 }
 
 function paintDots(context, project, accepts, color) {
@@ -256,43 +320,56 @@ function paintDots(context, project, accepts, color) {
   context.restore();
 }
 
-function paintMarkers(context, roots, project, bounds, color, withLabels = true) {
-  const visible = [];
-  for (const root of roots) {
+function paintMarkers(context, roots, project, bounds, color, fixed = []) {
+  const hover = markerPointers.get(context.canvas);
+  let nearest = null;
+  let distance = 15;
+  function drawMarker(root) {
     const {x, y} = project(root);
-    if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) continue;
-    const stroke = color(colors[root.index]);
-    cross(context, x, y, stroke, color("--plot"), roots.length > 60 ? 3 : 4);
-    visible.push({x, y, root, stroke});
+    if (!Number.isFinite(x) || !Number.isFinite(y) ||
+        x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return;
+    const stroke = color(root.kind === "Zero" ? "--zero" : root.kind === "Pole" ? "--muted" : colors[root.index]);
+    if (root.kind === "Zero") {
+      context.beginPath();
+      context.arc(x, y, 7, 0, 2 * Math.PI);
+      context.strokeStyle = color("--plot");
+      context.lineWidth = 4;
+      context.stroke();
+      context.strokeStyle = stroke;
+      context.lineWidth = 2;
+      context.stroke();
+    } else {
+      const radius = root.kind === "Pole" ? 7 : roots.length > 60 ? 3 : 4;
+      cross(context, x, y, stroke, color("--plot"), radius);
+    }
+    if (!hover) return;
+    const gap = Math.hypot(x - hover.x, y - hover.y);
+    if (gap <= distance) {
+      nearest = {x, y, root, stroke};
+      distance = gap;
+    }
   }
-  if (!withLabels || visible.length > 16) return;
-  const occupied = visible.map(({x, y}) => ({x: x - 6, y: y - 6, w: 12, h: 12}));
-  const intersects = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+  fixed.filter(root => root.kind === "Pole").forEach(drawMarker);
+  roots.forEach(drawMarker);
+  fixed.filter(root => root.kind === "Zero").forEach(drawMarker);
+  if (!nearest) return;
+  const {x, y, root, stroke} = nearest;
+  const label = (root.kind ? root.kind + " " : "") + rootLabel(root);
   context.font = "600 11px ui-monospace, Consolas, monospace";
   context.textAlign = "left";
-  for (const {x, y, root, stroke} of visible) {
-    const label = rootLabel(root);
-    const w = Math.ceil(context.measureText(label).width) + 8;
-    const h = 17;
-    const labelX = Math.max(bounds.left + 1, Math.min(bounds.right - w - 1, x - w / 2));
-    const candidates = [
-      {x: labelX, y: y - h - 8, w, h},
-      {x: labelX, y: y + 8, w, h},
-      {x: x + 8, y: y - h / 2, w, h},
-      {x: x - w - 8, y: y - h / 2, w, h},
-    ];
-    const box = candidates.find(box => box.x >= bounds.left && box.x + w <= bounds.right &&
-      box.y >= bounds.top && box.y + h <= bounds.bottom && !occupied.some(other => intersects(box, other)));
-    if (!box) continue;
-    occupied.push(box);
-    context.fillStyle = color("--plot");
-    context.fillRect(box.x, box.y, w, h);
-    context.fillStyle = stroke;
-    context.fillText(label, box.x + 4, box.y + 12);
-  }
+  const w = Math.min(bounds.right - bounds.left, Math.ceil(context.measureText(label).width) + 14);
+  const px = Math.max(bounds.left, Math.min(bounds.right - w, x - w / 2));
+  const py = y - 34 >= bounds.top ? y - 34 : Math.min(bounds.bottom - 23, y + 10);
+  context.fillStyle = color("--surface");
+  context.fillRect(px, py, w, 23);
+  context.strokeStyle = color("--line");
+  context.lineWidth = 1;
+  context.strokeRect(px, py, w, 23);
+  context.fillStyle = stroke;
+  context.fillText(label, px + 7, py + 15, w - 14);
 }
 
-function drawRootPlane(canvas, context, roots, accepts, color, withLabels) {
+function drawRootPlane(canvas, context, roots, accepts, color, fixed = []) {
   const {width, height} = canvas.getBoundingClientRect();
   if (width < 100 || height < 100) return;
   const density = Math.min(window.devicePixelRatio || 1, 3);
@@ -311,6 +388,7 @@ function drawRootPlane(canvas, context, roots, accepts, color, withLabels) {
     extent = Math.max(extent, Math.abs(re) * (halfSpan / halfWidth), Math.abs(im) * (halfSpan / halfHeight));
   }
   for (const root of roots) include(root);
+  for (const root of fixed) include(root);
   for (const sample of sweepSamples) for (const root of sample.roots) if (accepts(root)) include(root);
   extent ||= 2;
   const spacing = halfSpan * .81;
@@ -353,7 +431,7 @@ function drawRootPlane(canvas, context, roots, accepts, color, withLabels) {
   context.fillText("Im", left, top - 7);
   const project = root => ({x: x(root.re), y: y(root.im)});
   paintDots(context, project, accepts, color);
-  paintMarkers(context, roots, project, {left, right, top, bottom}, color, withLabels);
+  paintMarkers(context, roots, project, {left, right, top, bottom}, color, fixed);
 }
 function draw() {
   frame = 0;
@@ -406,7 +484,7 @@ function draw() {
     ctx.fillText(format(tick * step), left - 8, y + 4);
   }
   ctx.fillStyle = color("--ink");
-  ctx.fillText("X", right, bottom + 17);
+  ctx.fillText(transferMode ? "s" : "X", right, bottom + 17);
   ctx.textAlign = "left";
   ctx.fillText("Y", left, top - 7);
 
@@ -466,8 +544,8 @@ function draw() {
   paintDots(ctx, project, root => root.im === 0, color);
   paintMarkers(ctx, realRoots, project, {left, right, top, bottom}, color);
   ctx.restore();
-  if (!complexPanel.hidden) drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color, true);
-  drawRootPlane(locusCanvas, locusCtx, realRoots.concat(complexRoots), () => true, color, false);
+  if (!complexPanel.hidden) drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color);
+  drawRootPlane(locusCanvas, locusCtx, realRoots.concat(complexRoots), () => true, color, landmarks);
 }
 
 function inChart({x, y}) {
@@ -554,12 +632,12 @@ byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
 byId("reset-view").addEventListener("click", reset);
 
 function setGain(value) {
-  gain = Math.max(gainMin, Math.min(gainMax, roundGain(value)));
+  gain = Math.max(0, Math.min(gainMax, roundGain(value)));
   rootResultsDirty = true;
   gainField.value = gain;
   gainSlider.value = gain;
   gainSlider.setAttribute("aria-valuetext", String(gain));
-  byId("active-range").textContent = "K " + format(Sweep.anchor(gainMin, gainMax)) + " → " + format(gain);
+  byId("active-range").textContent = "K 0 → " + format(gain);
   scheduleDraw();
 }
 
@@ -572,26 +650,35 @@ gainField.addEventListener("change", () => {
   setGain(Number.isFinite(gainField.valueAsNumber) ? gainField.valueAsNumber : gain);
 });
 function setRange() {
-  const lower = roundGain(minField.valueAsNumber);
   const upper = roundGain(maxField.valueAsNumber);
   const error = byId("gain-error");
-  if (!Number.isFinite(lower) || !Number.isFinite(upper) || !Number.isFinite(upper - lower) || lower >= upper) {
-    error.textContent = "Enter a finite range with Min below Max.";
+  if (!Number.isFinite(upper) || upper < .001) {
+    error.textContent = "Max K must be at least 0.001.";
     error.hidden = false;
     return;
   }
   error.hidden = true;
-  gainMin = lower;
   gainMax = upper;
-  minField.value = lower;
   maxField.value = upper;
-  gainSlider.min = lower;
+  gainField.max = upper;
   gainSlider.max = upper;
   setGain(gain);
   requestSweep();
 }
-minField.addEventListener("change", setRange);
 maxField.addEventListener("change", setRange);
+byId("transfer-form").addEventListener("submit", applyTransfer);
+byId("landmarks").addEventListener("toggle", updateLandmarkList);
+for (const surface of [canvas, complexCanvas, locusCanvas]) {
+  surface.addEventListener("pointermove", event => {
+    const bounds = surface.getBoundingClientRect();
+    markerPointers.set(surface, {x: event.clientX - bounds.left, y: event.clientY - bounds.top});
+    scheduleDraw();
+  });
+  surface.addEventListener("pointerleave", () => {
+    markerPointers.delete(surface);
+    scheduleDraw();
+  });
+}
 
 byId("equation-form").addEventListener("submit", event => {
   event.preventDefault();

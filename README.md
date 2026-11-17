@@ -8,4 +8,6 @@ Drag to pan, scroll to zoom at the pointer, or use the graph buttons. With the g
 
 Real roots are marked with crosses on the Cartesian x-axis. A second plane appears when there are nonreal roots. The counts include multiplicity. The numerical solver handles general degrees through 256, with larger sparse powers and multiplicities supported by the algebraic paths. Ill-conditioned results that cannot be resolved are reported beside the graph.
 
-The Root locus panel shows sampled roots over the full gain range. Bright dots highlight the sweep from zero (or the nearest range endpoint) to the selected gain. The gain controls use increments of 0.001, and the root coordinates display up to three decimal places.
+The Root locus panel shows sampled roots for nonnegative gains. Bright dots highlight the sweep from zero to the selected gain. The gain controls use increments of 0.001, and the root coordinates display up to three decimal places.
+
+Enter numerator and denominator polynomials in s in the Transfer function form. The plots then use the roots of D(s) + K·N(s), corresponding to negative unity feedback. The locus marks open-loop poles with crosses and finite zeros with circles, using the entered numerator and denominator as written.

@@ -1,18 +1,11 @@
 "use strict";
 
 const Sweep = (() => {
-  const anchor = (min, max) => Math.max(min, Math.min(max, 0));
-
-  function sample({sources, min, max}, publish, cancelled = () => false) {
+  function sample({sources, max}, publish, cancelled = () => false) {
     const polynomials = sources.map(Polynomial.compile);
-    const start = anchor(min, max);
-    const ends = [min, max].filter(end => end !== start);
-    const gains = [start];
-    for (let i = 1; i <= 100; i++) {
-      // Cluster near both ends, including K = 0 where several branches can meet.
-      const fraction = (1 - Math.cos(Math.PI * i / 100)) / 2;
-      for (const end of ends) gains.push(start + (end - start) * fraction);
-    }
+    // Cluster near K = 0 and Max K, where branches can start or meet.
+    const steps = 180;
+    const gains = Array.from({length: steps + 1}, (_, i) => max * ((1 - Math.cos(Math.PI * i / steps)) / 2));
     let next = 0;
     let skipped = false;
 
@@ -39,7 +32,7 @@ const Sweep = (() => {
     chunk();
   }
 
-  return {anchor, sample};
+  return {sample};
 })();
 
 if (typeof WorkerGlobalScope !== "undefined" && self instanceof WorkerGlobalScope) {
