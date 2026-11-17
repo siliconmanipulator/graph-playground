@@ -10,4 +10,4 @@ Real roots are marked with crosses on the Cartesian x-axis. A second plane appea
 
 The Root locus panel shows sampled roots for nonnegative gains. Bright dots highlight the sweep from zero to the selected gain. The gain controls use increments of 0.001, and the root coordinates display up to three decimal places.
 
-Enter numerator and denominator polynomials in s in the Transfer function form. The plots then use the roots of D(s) + K·N(s), corresponding to negative unity feedback. The locus marks open-loop poles with crosses and finite zeros with circles, using the entered numerator and denominator as written.
+Enter numerator and denominator polynomials in s in the Transfer function form. The Root locus panel uses the roots of D(s) + K·N(s) for negative unity feedback. It marks open-loop poles with crosses and finite zeros with circles, using the entered numerator and denominator as written. The polynomial graph and transfer function have independent gain sliders, gain limits, and sweeps.

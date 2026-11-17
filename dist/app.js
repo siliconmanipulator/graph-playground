@@ -9,9 +9,6 @@ const complexPanel = byId("complex-panel");
 const locusCanvas = byId("locus-plot");
 const locusCtx = locusCanvas.getContext("2d");
 const input = byId("equations");
-const gainSlider = byId("gain");
-const gainField = byId("gain-value");
-const maxField = byId("gain-max");
 const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping: false});
 const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
 let curves = [];
@@ -30,12 +27,16 @@ let realRoots = [];
 let complexRoots = [];
 let rootResultsDirty = true;
 let manualView = false;
-let sweepSamples = [];
-let sweepWorker = null;
-let sweepRevision = 0;
+let locusGain = 0;
+let locusMax = 25;
+let locusFrame = 0;
+let locusPolynomial = null;
+let locusRoots = [];
+let locusRootsDirty = true;
 let landmarks = [];
-let transferMode = false;
 const markerPointers = new WeakMap();
+const plotSweep = createSweep(byId("plot-sweep-status"), scheduleDraw);
+const locusSweep = createSweep(byId("locus-status"), scheduleLocusDraw);
 
 function format(value) {
   if (value === 0) return "0";
@@ -73,41 +74,47 @@ function updateRootList(detail, list, roots) {
   byId(list).replaceChildren(...items);
 }
 
-function requestSweep() {
-  const revision = ++sweepRevision;
-  sweepSamples = [];
-  sweepWorker?.terminate();
-  sweepWorker = null;
-  const options = {sources: curves.map(curve => curve.source), max: gainMax};
-  const status = byId("locus-status");
-  status.textContent = "Sampling the gain range…";
-  status.hidden = false;
-  const receive = ({samples, done, skipped}) => {
-    if (revision !== sweepRevision) return;
-    sweepSamples.push(...samples);
-    if (done) {
-      status.hidden = !skipped;
-      status.textContent = skipped ? "Some gains could not be solved reliably." : "";
-      sweepWorker?.terminate();
-      sweepWorker = null;
+function createSweep(status, redraw) {
+  let worker = null;
+  let revision = 0;
+  const sweep = {samples: [], start};
+
+  function start(sources, max) {
+    const request = ++revision;
+    sweep.samples = [];
+    worker?.terminate();
+    worker = null;
+    const options = {sources, max};
+    status.textContent = "Sampling the gain range…";
+    status.hidden = false;
+    const receive = ({samples, done, skipped}) => {
+      if (request !== revision) return;
+      sweep.samples.push(...samples);
+      if (done) {
+        status.hidden = !skipped;
+        status.textContent = skipped ? "Some gains could not be solved reliably." : "";
+        worker?.terminate();
+        worker = null;
+      }
+      redraw();
+    };
+    const fallback = () => {
+      if (request !== revision) return;
+      worker?.terminate();
+      worker = null;
+      sweep.samples = [];
+      Sweep.sample(options, receive, () => request !== revision);
+    };
+    try {
+      worker = new Worker("./locus.js");
+      worker.addEventListener("message", event => receive(event.data));
+      worker.addEventListener("error", fallback, {once: true});
+      worker.postMessage(options);
+    } catch {
+      fallback();
     }
-    scheduleDraw();
-  };
-  const fallback = () => {
-    if (revision !== sweepRevision) return;
-    sweepWorker?.terminate();
-    sweepWorker = null;
-    sweepSamples = [];
-    Sweep.sample(options, receive, () => revision !== sweepRevision);
-  };
-  try {
-    sweepWorker = new Worker("./locus.js");
-    sweepWorker.addEventListener("message", event => receive(event.data));
-    sweepWorker.addEventListener("error", fallback, {once: true});
-    sweepWorker.postMessage(options);
-  } catch {
-    fallback();
   }
+  return sweep;
 }
 
 function applyPolynomials() {
@@ -127,7 +134,10 @@ function applyPolynomials() {
     });
     input.removeAttribute("aria-invalid");
     error.hidden = true;
-    showCurves(nextCurves);
+    curves = nextCurves;
+    reset();
+    rootResultsDirty = true;
+    requestPlotSweep();
   } catch (problem) {
     input.setAttribute("aria-invalid", "true");
     error.textContent = problem.message;
@@ -135,18 +145,12 @@ function applyPolynomials() {
   }
 }
 
-function showCurves(nextCurves, transferLandmarks = null) {
-  curves = nextCurves;
-  transferMode = transferLandmarks !== null;
-  landmarks = transferLandmarks ?? [];
-  for (const id of ["transfer-active", "polynomial-mode", "landmarks"]) byId(id).hidden = !transferLandmarks;
-  byId("pole-key").hidden = !landmarks.some(root => root.kind === "Pole");
-  byId("zero-key").hidden = !landmarks.some(root => root.kind === "Zero");
-  updateLandmarkList();
-  reset();
-  rootResultsDirty = true;
-  requestSweep();
-  scheduleDraw();
+function requestPlotSweep() {
+  plotSweep.start(curves.map(curve => curve.source), gainMax);
+}
+
+function requestLocusSweep() {
+  if (locusPolynomial) locusSweep.start([locusPolynomial.source], locusMax);
 }
 
 function readTransferPolynomial(id, name) {
@@ -168,7 +172,7 @@ function readTransferPolynomial(id, name) {
 }
 
 function applyTransfer(event) {
-  event.preventDefault();
+  event?.preventDefault();
   const error = byId("transfer-error");
   for (const id of ["numerator", "denominator"]) byId(id).removeAttribute("aria-invalid");
   try {
@@ -179,8 +183,16 @@ function applyTransfer(event) {
       ...denominator.roots.map(root => ({...root, kind: "Pole", index: 0})),
       ...numerator.roots.map(root => ({...root, kind: "Zero", index: 0})),
     ];
-    showCurves([{source, evaluate: Polynomial.compile(source)}], fixed);
+    locusPolynomial = {source, evaluate: Polynomial.compile(source)};
+    landmarks = fixed;
+    byId("landmarks").hidden = false;
+    byId("pole-key").hidden = !landmarks.some(root => root.kind === "Pole");
+    byId("zero-key").hidden = !landmarks.some(root => root.kind === "Zero");
+    updateLandmarkList();
     error.hidden = true;
+    locusRootsDirty = true;
+    requestLocusSweep();
+    scheduleLocusDraw();
   } catch (problem) {
     error.textContent = problem.message;
     error.hidden = false;
@@ -215,6 +227,10 @@ function gridStep(minimum) {
 
 function scheduleDraw() {
   if (!frame) frame = requestAnimationFrame(draw);
+}
+
+function scheduleLocusDraw() {
+  if (!locusFrame) locusFrame = requestAnimationFrame(drawLocus);
 }
 
 function resize() {
@@ -281,15 +297,11 @@ function cross(context, x, y, stroke, background, radius) {
   context.stroke();
 }
 
-function onSelectedSweep(k) {
-  return k <= gain;
-}
-
-function paintDots(context, project, accepts, color) {
+function paintDots(context, project, accepts, color, samples, selectedGain) {
   const {clientWidth, clientHeight} = context.canvas;
   const cells = new Map();
-  for (const sample of sweepSamples) {
-    const active = onSelectedSweep(sample.k);
+  for (const sample of samples) {
+    const active = sample.k <= selectedGain;
     for (const root of sample.roots) {
       if (!accepts(root)) continue;
       const {x, y} = project(root);
@@ -369,7 +381,7 @@ function paintMarkers(context, roots, project, bounds, color, fixed = []) {
   context.fillText(label, px + 7, py + 15, w - 14);
 }
 
-function drawRootPlane(canvas, context, roots, accepts, color, fixed = []) {
+function drawRootPlane(canvas, context, roots, accepts, color, samples, selectedGain, fixed = []) {
   const {width, height} = canvas.getBoundingClientRect();
   if (width < 100 || height < 100) return;
   const density = Math.min(window.devicePixelRatio || 1, 3);
@@ -389,7 +401,7 @@ function drawRootPlane(canvas, context, roots, accepts, color, fixed = []) {
   }
   for (const root of roots) include(root);
   for (const root of fixed) include(root);
-  for (const sample of sweepSamples) for (const root of sample.roots) if (accepts(root)) include(root);
+  for (const sample of samples) for (const root of sample.roots) if (accepts(root)) include(root);
   extent ||= 2;
   const spacing = halfSpan * .81;
   const x = re => originX + re / extent * spacing;
@@ -430,7 +442,7 @@ function drawRootPlane(canvas, context, roots, accepts, color, fixed = []) {
   context.textAlign = "left";
   context.fillText("Im", left, top - 7);
   const project = root => ({x: x(root.re), y: y(root.im)});
-  paintDots(context, project, accepts, color);
+  paintDots(context, project, accepts, color, samples, selectedGain);
   paintMarkers(context, roots, project, {left, right, top, bottom}, color, fixed);
 }
 function draw() {
@@ -484,7 +496,7 @@ function draw() {
     ctx.fillText(format(tick * step), left - 8, y + 4);
   }
   ctx.fillStyle = color("--ink");
-  ctx.fillText(transferMode ? "s" : "X", right, bottom + 17);
+  ctx.fillText("X", right, bottom + 17);
   ctx.textAlign = "left";
   ctx.fillText("Y", left, top - 7);
 
@@ -541,11 +553,32 @@ function draw() {
     ctx.setLineDash([]);
   }
   const project = root => ({x: pixelX(root.re), y: pixelY(0)});
-  paintDots(ctx, project, root => root.im === 0, color);
+  paintDots(ctx, project, root => root.im === 0, color, plotSweep.samples, gain);
   paintMarkers(ctx, realRoots, project, {left, right, top, bottom}, color);
   ctx.restore();
-  if (!complexPanel.hidden) drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color);
-  drawRootPlane(locusCanvas, locusCtx, realRoots.concat(complexRoots), () => true, color, landmarks);
+  if (!complexPanel.hidden) {
+    drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color, plotSweep.samples, gain);
+  }
+}
+
+function drawLocus() {
+  locusFrame = 0;
+  if (locusRootsDirty && locusPolynomial) {
+    locusRootsDirty = false;
+    const status = byId("locus-root-error");
+    try {
+      const roots = PolynomialRoots.solve(locusPolynomial.evaluate, locusGain);
+      if (!roots) throw new Error("The characteristic polynomial is zero for every s at this gain.");
+      locusRoots = roots.map(root => ({...root, index: 0}));
+      status.hidden = true;
+    } catch (problem) {
+      locusRoots = [];
+      status.textContent = problem.message;
+      status.hidden = false;
+    }
+    updateRootList("locus-roots", "locus-root-values", locusRoots);
+  }
+  drawRootPlane(locusCanvas, locusCtx, locusRoots, () => true, colorStyles(), locusSweep.samples, locusGain, landmarks);
 }
 
 function inChart({x, y}) {
@@ -631,52 +664,71 @@ byId("zoom-in").addEventListener("click", () => zoomBy(1.35));
 byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
 byId("reset-view").addEventListener("click", reset);
 
-function setGain(value) {
-  gain = Math.max(0, Math.min(gainMax, roundGain(value)));
-  rootResultsDirty = true;
-  gainField.value = gain;
-  gainSlider.value = gain;
-  gainSlider.setAttribute("aria-valuetext", String(gain));
-  byId("active-range").textContent = "K 0 → " + format(gain);
-  scheduleDraw();
-}
+function bindGainControls(prefix, onGain, onRange) {
+  const slider = byId(prefix);
+  const field = byId(prefix + "-value");
+  const maximum = byId(prefix + "-max");
+  const error = byId(prefix + "-error");
+  const round = value => Number(value.toFixed(3));
+  let selected = slider.valueAsNumber;
+  let max = Number(slider.max);
 
-function roundGain(value) {
-  return Number(value.toFixed(3));
-}
-
-gainSlider.addEventListener("input", () => setGain(gainSlider.valueAsNumber));
-gainField.addEventListener("change", () => {
-  setGain(Number.isFinite(gainField.valueAsNumber) ? gainField.valueAsNumber : gain);
-});
-function setRange() {
-  const upper = roundGain(maxField.valueAsNumber);
-  const error = byId("gain-error");
-  if (!Number.isFinite(upper) || upper < .001) {
-    error.textContent = "Max K must be at least 0.001.";
-    error.hidden = false;
-    return;
+  function setGain(value) {
+    if (Number.isFinite(value)) selected = Math.max(0, Math.min(max, round(value)));
+    field.value = selected;
+    slider.value = selected;
+    slider.setAttribute("aria-valuetext", String(selected));
+    onGain(selected);
   }
-  error.hidden = true;
-  gainMax = upper;
-  maxField.value = upper;
-  gainField.max = upper;
-  gainSlider.max = upper;
-  setGain(gain);
-  requestSweep();
+  slider.addEventListener("input", () => setGain(slider.valueAsNumber));
+  field.addEventListener("change", () => setGain(field.valueAsNumber));
+  maximum.addEventListener("change", () => {
+    const upper = round(maximum.valueAsNumber);
+    if (!Number.isFinite(upper) || upper < .001) {
+      error.textContent = "Max K must be at least 0.001.";
+      error.hidden = false;
+      return;
+    }
+    error.hidden = true;
+    max = upper;
+    maximum.value = field.max = slider.max = max;
+    setGain(selected);
+    onRange(max);
+  });
+  setGain(selected);
 }
-maxField.addEventListener("change", setRange);
+
+bindGainControls("gain", value => {
+  gain = value;
+  rootResultsDirty = true;
+  scheduleDraw();
+}, max => {
+  gainMax = max;
+  requestPlotSweep();
+});
+bindGainControls("locus-gain", value => {
+  locusGain = value;
+  locusRootsDirty = true;
+  byId("active-range").textContent = "K 0 → " + format(locusGain);
+  scheduleLocusDraw();
+}, max => {
+  locusMax = max;
+  requestLocusSweep();
+});
+
 byId("transfer-form").addEventListener("submit", applyTransfer);
 byId("landmarks").addEventListener("toggle", updateLandmarkList);
+byId("locus-roots").addEventListener("toggle", () => updateRootList("locus-roots", "locus-root-values", locusRoots));
 for (const surface of [canvas, complexCanvas, locusCanvas]) {
+  const redraw = surface === locusCanvas ? scheduleLocusDraw : scheduleDraw;
   surface.addEventListener("pointermove", event => {
     const bounds = surface.getBoundingClientRect();
     markerPointers.set(surface, {x: event.clientX - bounds.left, y: event.clientY - bounds.top});
-    scheduleDraw();
+    redraw();
   });
   surface.addEventListener("pointerleave", () => {
     markerPointers.delete(surface);
-    scheduleDraw();
+    redraw();
   });
 }
 
@@ -699,6 +751,7 @@ function setTheme(theme) {
   byId("theme").setAttribute("aria-pressed", String(light));
   byId("theme").textContent = light ? "Dark mode" : "Light mode";
   scheduleDraw();
+  scheduleLocusDraw();
 }
 byId("theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
@@ -708,7 +761,7 @@ byId("theme").addEventListener("click", () => {
 try { setTheme(localStorage.getItem("locus-theme") === "light" ? "light" : "dark"); } catch {}
 
 applyPolynomials();
-setGain(gain);
+applyTransfer();
 resize();
 new ResizeObserver(resize).observe(canvas);
-new ResizeObserver(scheduleDraw).observe(locusCanvas);
+new ResizeObserver(scheduleLocusDraw).observe(locusCanvas);
