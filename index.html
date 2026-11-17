@@ -1,70 +1,74 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="dark light">
-<title>Root Locus Lab</title>
-<link rel="stylesheet" href="./style.css">
-<script src="./math.js" defer></script>
-<script src="./app.js" defer></script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="color-scheme" content="dark light">
+  <meta name="description" content="Plot polynomials on a Cartesian plane and explore how gain changes the curves.">
+  <title>Polynomial Plotter · Locus Lab</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./math.js" defer></script>
+  <script src="./app.js" defer></script>
 </head>
 <body>
 <div class="shell">
   <header class="top">
-    <a href="./index.html" class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><path d="M20 7v26M7 20h26" opacity=".35"/><path d="m16 10 8 8m0-8-8 8m0 4 8 8m0-8-8 8"/></svg> Locus Lab</a>
-    <button id="theme" class="subtle" type="button" aria-pressed="false"><span id="theme-icon" aria-hidden="true">☀</span> <span id="theme-name">Light mode</span></button>
+    <a href="./index.html" class="brand"><span class="brand-icon" aria-hidden="true">∿</span> Locus Lab</a>
+    <button id="theme" class="button" type="button" aria-pressed="false">Light mode</button>
   </header>
   <main>
-    <section class="intro">
-      <div class="eyebrow"><span></span> CONTROL SYSTEMS / INTERACTIVE LAB</div>
-      <h1>Root locus <em>plotter.</em></h1>
-      <p>Change the gain and watch the roots move across the complex plane.</p>
-    </section>
+    <div class="intro">
+      <h1>Polynomial <em>plotter</em></h1>
+      <p>Plot polynomials of any degree on the Cartesian plane.</p>
+    </div>
     <div class="workspace">
+      <section class="plot" aria-labelledby="plot-title">
+        <div class="plot-header">
+          <h2 id="plot-title">Cartesian plane</h2>
+          <div class="view-controls" role="group" aria-label="Graph view">
+            <button id="zoom-out" type="button" class="button icon-button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="zoom-in" type="button" class="button icon-button" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="reset-view" type="button" class="button">Reset view</button>
+          </div>
+        </div>
+        <div class="chart">
+          <canvas id="plot" tabindex="0" aria-label="Cartesian plot of the entered polynomials" aria-describedby="chart-help"></canvas>
+        </div>
+        <div class="plot-footer">
+          <p id="chart-help">Drag to pan. Scroll or use + and − to zoom.</p>
+          <output id="coordinates" aria-label="Cursor coordinates"></output>
+        </div>
+        <div id="legend" class="legend" aria-label="Plotted polynomials"></div>
+      </section>
       <aside class="controls">
-        <section class="panel setup">
-          <div class="section-name"><span>01</span> EQUATION</div>
-          <form id="equation-form">
-            <label for="equation">Characteristic equation</label>
-            <div class="input-row">
-              <input id="equation" value="X^2 + K = 0" maxlength="160" spellcheck="false" autocomplete="off" aria-describedby="hint error">
-              <button class="primary" type="submit">Plot <span aria-hidden="true">↗</span></button>
-            </div>
-            <div id="hint" class="help">Quadratic in X. Use K for the gain.</div>
-            <div id="error" role="alert" hidden></div>
-          </form>
-          <div class="examples" aria-label="Example equations">
-            <button class="chip" type="button" data-equation="X^2 + K = 0">X² + K</button>
-            <button class="chip" type="button" data-equation="(X + 1)(X + 3) + K = 0">(X+1)(X+3) + K</button>
+        <form id="equation-form">
+          <label for="equations">Polynomials</label>
+          <textarea id="equations" rows="4" maxlength="6006" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="equation-hint equation-error">X^2 + K = 0</textarea>
+          <p id="equation-hint">One per line, up to six. Use X for the variable and K for gain.</p>
+          <p id="equation-error" role="alert" hidden></p>
+          <button class="button primary" type="submit">Plot</button>
+        </form>
+        <div class="examples" aria-label="Example polynomials">
+          <button class="button chip" type="button" data-equation="X^2 + K = 0">X² + K</button>
+          <button class="button chip" type="button" data-equation="(X + 2)X(X - 2) + K">(X + 2)X(X − 2) + K</button>
+          <button class="button chip" type="button" data-equation="X^100 + K = 0">X¹⁰⁰ + K</button>
+        </div>
+        <section class="gain" aria-label="Gain control">
+          <div class="gain-heading">
+            <label for="gain">Gain <i>K</i></label>
+            <input id="gain-value" type="number" step="any" value="0" aria-label="Exact gain K">
           </div>
-        </section>
-        <section class="panel gain">
-          <div class="section-name"><span>02</span> GAIN CONTROL</div>
-          <div class="gain-heading"><label for="gain">Gain <i>K</i></label><output id="value" for="gain">9.00</output></div>
-          <input id="gain" type="range" min="0" max="25" step="0.01" value="9">
-          <div class="range-ends"><span>0</span><span id="end-label">25</span></div>
-          <div class="gain-actions">
-            <button class="subtle" id="play" type="button" aria-pressed="false">▶ Play</button>
-            <label class="max-label">Max K <input id="max" type="number" min="1" max="10000" step="1" value="25"></label>
+          <input id="gain" type="range" min="-25" max="25" step="any" value="0">
+          <div class="gain-range">
+            <label for="gain-min">Min <input id="gain-min" type="number" step="any" value="-25"></label>
+            <label for="gain-max">Max <input id="gain-max" type="number" step="any" value="25"></label>
           </div>
-        </section>
-        <section class="panel roots">
-          <div class="section-name"><span>03</span> CURRENT ROOTS</div>
-          <div class="root-row"><span class="key root-one">×</span><span>X₁</span><output id="root-one"></output></div>
-          <div class="root-row"><span class="key root-two">×</span><span>X₂</span><output id="root-two"></output></div>
+          <p id="gain-error" role="alert" hidden></p>
         </section>
       </aside>
-      <section class="panel plot-panel" aria-labelledby="plot-title">
-        <div class="plot-head"><div><div class="eyebrow">ROOT TRAJECTORY</div><h2 id="plot-title">Complex plane</h2><p id="active-equation">X² + K = 0</p></div><span class="domain">K ≥ 0</span></div>
-        <div class="chart"><svg id="plot" role="img" aria-label="Complex plane with both roots and their dotted locus"></svg></div>
-        <div class="legend"><span><b class="key root-one">×</b> Root 1</span><span><b class="key root-two">×</b> Root 2</span><span><b class="dots"></b> Locus</span><span><b class="origin"></b> K = 0</span></div>
-        <p id="plot-note">Dotted paths show both roots from K = 0 to 25.</p>
-      </section>
     </div>
   </main>
-  <footer><span>Locus Lab</span><span>Real and imaginary axes use the same scale.</span></footer>
 </div>
 </body>
 </html>

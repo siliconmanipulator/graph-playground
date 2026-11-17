@@ -1,177 +1,358 @@
 "use strict";
-const $ = id => document.getElementById(id);
-const slider = $("gain"), svg = $("plot"), play = $("play");
-let coefficients = LocusMath.parse($("equation").value);
-let max = 25, sampleK = [], samples = [], bounds = null, plane = null, currentNodes = null;
-let animation = 0;
-const nf = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping:false});
-const fmt = n => {
-  if (n === 0) return "0";
-  if (Math.abs(n) < .001 || Math.abs(n) >= 1e5) return n.toExponential(2).replace(/^-/, "−");
-  return nf.format(n).replace(/^-/, "−");
-};
-function label({re, im}) {
-  if (!im) return fmt(re);
-  const part = fmt(Math.abs(im)) + "i";
-  return re ? fmt(re) + (im < 0 ? " − " : " + ") + part : (im < 0 ? "−" : "") + part;
+
+const byId = id => document.getElementById(id);
+const canvas = byId("plot");
+const ctx = canvas.getContext("2d");
+const input = byId("equations");
+const gainSlider = byId("gain");
+const gainField = byId("gain-value");
+const minField = byId("gain-min");
+const maxField = byId("gain-max");
+const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 4, useGrouping: false});
+const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
+let curves = [];
+let gain = 0;
+let gainMin = -25;
+let gainMax = 25;
+let width = 0;
+let height = 0;
+let chart = null;
+let centerX = 0;
+let centerY = 0;
+let zoom = 1;
+let frame = 0;
+let pointer = null;
+let drag = null;
+
+function format(value) {
+  if (value === 0) return "0";
+  const magnitude = Math.abs(value);
+  const formatted = magnitude < .0001 || magnitude >= 100000
+    ? value.toExponential(2)
+    : numberFormat.format(value);
+  return formatted.replace(/^-/, "−");
 }
-function node(tag, attrs = {}, parent = svg) {
-  const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
-  for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
-  parent.append(el);
-  return el;
-}
-function line(x1, y1, x2, y2, cls, parent) {
-  return node("line", {x1,y1,x2,y2,class:cls}, parent);
-}
-function caption(x,y,cls,name,anchor="middle") {
-  node("text", {x,y,class:cls,"text-anchor":anchor}).textContent = name;
-}
-function sample() {
-  const breaks = [0,...LocusMath.crossings(coefficients,max).sort((a,b) => a-b),max];
-  const ks = new Set(breaks);
-  for (let j = 1; j < breaks.length; j++) {
-    const low = breaks[j-1], high = breaks[j];
-    for (let i = 1; i < 150; i++) {
-      const t = i/150, smooth = t*t*(3-2*t);
-      ks.add(low + (high-low)*smooth);
-    }
-  }
-  sampleK = [...ks].sort((a,b) => a-b);
-  samples = sampleK.map(k => LocusMath.roots(coefficients,k));
-  const roots = samples.flat();
-  const re = [0,...roots.map(r=>r.re)], im = [0,...roots.map(r=>r.im)];
-  bounds = {left:Math.min(...re), right:Math.max(...re), low:Math.min(...im), high:Math.max(...im)};
-}
-function stepSize(raw) {
-  const p = 10 ** Math.floor(Math.log10(raw)), t = raw / p;
-  return (t <= 1 ? 1 : t <= 2 ? 2 : t <= 5 ? 5 : 10) * p;
-}
-function layout() {
-  const w = svg.clientWidth, h = svg.clientHeight;
-  if (!w || !h) return;
-  const pad = {l:45,r:28,t:32,b:33};
-  const pw = w-pad.l-pad.r, ph = h-pad.t-pad.b;
-  const s = Math.max(2/(Math.max(pw, ph)*.8), (bounds.right-bounds.left)/(pw*.82), (bounds.high-bounds.low)/(ph*.82));
-  const cx = (bounds.left+bounds.right)/2, cy = (bounds.high+bounds.low)/2;
-  const x = n => pad.l + pw/2 + (n-cx)/s;
-  const y = n => pad.t + ph/2 - (n-cy)/s;
-  const path = points => points.map((p,i) => (i ? "L" : "M") + x(p.re).toFixed(2) + "," + y(p.im).toFixed(2)).join(" ");
-  plane = {x,y,path};
-  svg.setAttribute("viewBox", "0 0 "+w+" "+h);
-  svg.replaceChildren();
-  const endX = w-pad.r, endY = h-pad.b;
-  const xLeft = cx-pw*s/2, xRight = cx+pw*s/2, yLow = cy-ph*s/2, yHigh = cy+ph*s/2;
-  function ticks(low,high,increment,each) {
-    for(let j=Math.ceil(low/increment); j<=Math.floor(high/increment); j++) each(j*increment);
-  }
-  ticks(xLeft,xRight,stepSize(s*(w < 440 ? 66 : 75)),v=>{
-    line(x(v),pad.t,x(v),endY,"grid");
-    if (x(v) > 30 && x(v) < w-21) caption(x(v),endY+19,"tick",fmt(v));
+
+function updateLegend() {
+  const legend = byId("legend");
+  const entries = curves.map(({source}, index) => {
+    const entry = document.createElement("span");
+    const swatch = document.createElement("i");
+    swatch.style.backgroundColor = "var(" + colors[index] + ")";
+    swatch.setAttribute("aria-hidden", "true");
+    entry.append(swatch, source);
+    return entry;
   });
-  ticks(yLow,yHigh,stepSize(s*50),v=>{
-    line(pad.l,y(v),endX,y(v),"grid");
-    caption(pad.l-6,y(v)+4,"tick",fmt(v),"end");
-  });
-  line(pad.l,y(0),endX,y(0),"axis");
-  line(x(0),pad.t,x(0),endY,"axis");
-  caption(x(0),20,"axis-label","Im");
-  caption(w-7,Math.max(22,y(0)-8),"axis-label","Re","end");
-  // Future and traversed paths use the same geometry and different emphasis.
-  const colors=["root-one","root-two"];
-  colors.forEach((color,i)=>node("path",{d:path(samples.map(p=>p[i])),class:"trace "+color}));
-  const active=colors.map(color=>node("path",{class:"trace active "+color}));
-  samples[0].forEach(p=>node("circle",{cx:x(p.re),cy:y(p.im),r:5,class:"start"}));
-  const markers=colors.map(color=>{
-    const g=node("g",{class:color});
-    node("circle",{r:9,class:"halo"},g);
-    line(-5,-5,5,5,"mark",g); line(5,-5,-5,5,"mark",g);
-    return g;
-  });
-  const overlap=node("g",{class:"root-two"});
-  node("circle",{r:9,class:"halo"},overlap);
-  node("circle",{r:9,class:"ring"},overlap);
-  line(-4,-4,4,4,"mark root-one",overlap); line(4,-4,-4,4,"mark root-one",overlap);
-  currentNodes={active,markers,overlap};
-  render();
+  legend.replaceChildren(...entries);
 }
-function render() {
-  const k = Number(slider.value);
-  const roots = LocusMath.roots(coefficients,k);
-  $("value").value = k.toFixed(2);
-  $("root-one").value = label(roots[0]); $("root-two").value = label(roots[1]);
-  const repeated = roots[0].re === roots[1].re && roots[0].im === roots[1].im;
-  const close = plane && Math.hypot(roots[0].re-roots[1].re,roots[0].im-roots[1].im) < 15*(1/(plane.x(1)-plane.x(0)));
-  $("plot-note").textContent = (repeated ? "Both roots coincide at this gain. " : "") + "Dotted paths show both roots from K = 0 to " + max + ".";
-  svg.setAttribute("aria-label", "Complex plane at gain "+k.toFixed(2)+": root 1 "+label(roots[0])+", root 2 "+label(roots[1])+".");
-  if (!currentNodes) return;
-  const {x,y,path}=plane, {markers,active,overlap}=currentNodes;
-  for (let i=0;i<2;i++) {
-    const r = roots[i], points=[];
-    for(let j=0; j<samples.length && sampleK[j]<k; j++) points.push(samples[j][i]);
-    points.push(r);
-    active[i].setAttribute("d",path(points));
-    markers[i].setAttribute("transform","translate("+x(r.re)+" "+y(r.im)+")");
-    markers[i].setAttribute("visibility",repeated ? "hidden" : "visible");
-  }
-  overlap.setAttribute("visibility",repeated ? "visible" : "hidden");
-  overlap.setAttribute("transform","translate("+x(roots[0].re)+" "+y(roots[0].im)+")");
-  if (close && !repeated) {
-    markers.forEach(g=>g.querySelector("circle").setAttribute("r",0));
-  } else markers.forEach(g=>g.querySelector("circle").setAttribute("r",9));
-}
-function stop() {
-  cancelAnimationFrame(animation); animation=0;
-  play.textContent="▶ Play"; play.setAttribute("aria-pressed","false");
-}
-play.addEventListener("click",()=>{
-  if (animation) return stop();
-  if (Number(slider.value) >= max) slider.value=0;
-  const start = Number(slider.value), time=performance.now();
-  play.textContent="Ⅱ Pause"; play.setAttribute("aria-pressed","true");
-  function frame(now) {
-    slider.value=Math.min(max,start+max*(now-time)/5500);
-    render();
-    if(Number(slider.value) < max) animation=requestAnimationFrame(frame); else stop();
-  }
-  animation=requestAnimationFrame(frame);
-});
-slider.addEventListener("input",()=>{stop();render();});
-$("max").addEventListener("change",()=>{
-  const raw=$("max").valueAsNumber;
-  if (!Number.isFinite(raw)) {$("max").value=max;return;}
-  stop();max=Math.min(10000,Math.max(1,Math.round(raw)));
-  $("max").value=max;slider.max=max;$("end-label").textContent=max;
-  sample();layout();
-});
-function setEquation() {
-  const input=$("equation"), error=$("error");
+
+function applyPolynomials(resetView = false) {
+  const sources = input.value.split(/\r?\n/)
+    .map((source, index) => ({source: source.trim(), line: index + 1}))
+    .filter(({source}) => source);
+  const error = byId("equation-error");
   try {
-    const next=LocusMath.parse(input.value);
-    stop();
-    coefficients=next;
-    $("active-equation").textContent=input.value.trim().replace(/\^2/g,"²")+(input.value.includes("=") ? "" : " = 0");
-    input.removeAttribute("aria-invalid");error.hidden=true;
-    sample();layout();
-  } catch (e) {
-    input.setAttribute("aria-invalid","true");error.textContent=e.message;error.hidden=false;
+    if (!sources.length) throw new Error("Enter a polynomial to plot.");
+    if (sources.length > colors.length) throw new Error("Enter up to six polynomials.");
+    curves = sources.map(({source, line}) => {
+      try {
+        return {source, evaluate: Polynomial.compile(source)};
+      } catch (error) {
+        throw new Error("Line " + line + " · " + error.message);
+      }
+    });
+    input.removeAttribute("aria-invalid");
+    error.hidden = true;
+    if (resetView) reset();
+    updateLegend();
+    scheduleDraw();
+  } catch (problem) {
+    input.setAttribute("aria-invalid", "true");
+    error.textContent = problem.message;
+    error.hidden = false;
   }
 }
-$("equation-form").addEventListener("submit",e=>{e.preventDefault();setEquation();});
-document.querySelectorAll("[data-equation]").forEach(button=>button.addEventListener("click",()=>{
-  $("equation").value=button.dataset.equation;setEquation();
-}));
-function setTheme(theme) {
-  document.documentElement.dataset.theme=theme;
-  const light=theme==="light";
-  $("theme").setAttribute("aria-pressed",String(light));
-  $("theme-icon").textContent=light ? "☾" : "☀";
-  $("theme-name").textContent=light ? "Dark mode" : "Light mode";
+
+function colorStyles() {
+  const style = getComputedStyle(document.documentElement);
+  return name => style.getPropertyValue(name).trim();
 }
-$("theme").addEventListener("click",()=>{
-  const next=document.documentElement.dataset.theme==="light" ? "dark" : "light";
-  setTheme(next);try{localStorage.setItem("locus-theme",next);}catch{}
+
+function gridStep(minimum) {
+  const magnitude = 10 ** Math.floor(Math.log10(minimum));
+  const unit = minimum / magnitude;
+  return (unit <= 1 ? 1 : unit <= 2 ? 2 : unit <= 5 ? 5 : 10) * magnitude;
+}
+
+function scheduleDraw() {
+  if (!frame) frame = requestAnimationFrame(draw);
+}
+
+function resize() {
+  const box = canvas.getBoundingClientRect();
+  width = box.width;
+  height = box.height;
+  const density = Math.min(window.devicePixelRatio || 1, 3);
+  canvas.width = Math.round(width * density);
+  canvas.height = Math.round(height * density);
+  ctx.setTransform(density, 0, 0, density, 0, 0);
+  scheduleDraw();
+}
+
+function draw() {
+  frame = 0;
+  if (width < 100 || height < 100) return;
+  const color = colorStyles();
+  const left = width < 380 ? 52 : 61;
+  const right = width - 19;
+  const top = 24;
+  const bottom = height - 32;
+  const middleX = (left + right) / 2;
+  const middleY = (top + bottom) / 2;
+  const scale = Math.min(right - left, bottom - top) / 8 * zoom;
+  const pixelX = x => middleX + (x - centerX) * scale;
+  const pixelY = y => middleY - (y - centerY) * scale;
+  const worldX = x => centerX + (x - middleX) / scale;
+  const worldY = y => centerY - (y - middleY) / scale;
+  chart = { left, right, top, bottom, scale, worldX, worldY };
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.lineWidth = 1;
+  ctx.font = "11px ui-monospace, Consolas, monospace";
+  ctx.fillStyle = color("--muted");
+
+  function line(x0, y0, x1, y1, stroke) {
+    ctx.beginPath();
+    ctx.strokeStyle = stroke;
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.stroke();
+  }
+
+  const grid = color("--grid");
+  const axis = color("--axis");
+  const step = gridStep(54 / scale);
+  const firstX = Math.ceil(worldX(left) / step);
+  const lastX = Math.floor(worldX(right) / step);
+  const firstY = Math.ceil(worldY(bottom) / step);
+  const lastY = Math.floor(worldY(top) / step);
+  ctx.textAlign = "center";
+  for (let tick = firstX; tick <= lastX; tick++) {
+    const x = pixelX(tick * step);
+    line(x, top, x, bottom, tick === 0 ? axis : grid);
+    if (x >= left + 12 && x <= right - 8) ctx.fillText(format(tick * step), x, bottom + 17);
+  }
+  ctx.textAlign = "right";
+  for (let tick = firstY; tick <= lastY; tick++) {
+    const y = pixelY(tick * step);
+    line(left, y, right, y, tick === 0 ? axis : grid);
+    ctx.fillText(format(tick * step), left - 8, y + 4);
+  }
+  ctx.fillStyle = color("--ink");
+  ctx.fillText("X", right, bottom + 17);
+  ctx.textAlign = "left";
+  ctx.fillText("Y", left, top - 7);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(left, top, right - left, bottom - top);
+  ctx.clip();
+  ctx.lineWidth = 2.2;
+  ctx.lineJoin = "round";
+  for (const [index, curve] of curves.entries()) {
+    ctx.strokeStyle = color(colors[index]);
+    const at = x => {
+      const y = pixelY(curve.evaluate(worldX(x), gain));
+      // Keep very large values outside the clipping rectangle while retaining their direction.
+      return Math.max(top - 100, Math.min(bottom + 100, y));
+    };
+    let drawing = false;
+    function point(x, y) {
+      if (!Number.isFinite(y)) { drawing = false; return; }
+      if (!drawing) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+      drawing = true;
+    }
+    function segment(x0, y0, x1, y1, depth) {
+      const middle = (x0 + x1) / 2;
+      const y = at(middle);
+      if (depth > 0 && Number.isFinite(y) &&
+          (Math.abs(y - (y0 + y1) / 2) > 1.5 || Math.abs(y1 - y0) > 14)) {
+        segment(x0, y0, middle, y, depth - 1);
+        segment(middle, y, x1, y1, depth - 1);
+      } else {
+        if (!Number.isFinite(y)) drawing = false;
+        point(x1, y1);
+      }
+    }
+    ctx.beginPath();
+    let previousX = left;
+    let previousY = at(left);
+    point(previousX, previousY);
+    for (let x = Math.min(left + 2, right); ; x = Math.min(x + 2, right)) {
+      const y = at(x);
+      segment(previousX, previousY, x, y, 5);
+      if (x === right) break;
+      previousX = x;
+      previousY = y;
+    }
+    ctx.stroke();
+  }
+
+  const coordinates = byId("coordinates");
+  if (pointer && !drag && inChart(pointer)) {
+    ctx.setLineDash([4, 4]);
+    line(pointer.x, top, pointer.x, bottom, axis);
+    line(left, pointer.y, right, pointer.y, axis);
+    ctx.setLineDash([]);
+    coordinates.value = "X " + format(worldX(pointer.x)) + " · Y " + format(worldY(pointer.y));
+  } else {
+    coordinates.value = "";
+  }
+  ctx.restore();
+}
+
+function inChart({x, y}) {
+  return chart && x >= chart.left && x <= chart.right && y >= chart.top && y <= chart.bottom;
+}
+
+function position(event) {
+  const rect = canvas.getBoundingClientRect();
+  return {x: event.clientX - rect.left, y: event.clientY - rect.top};
+}
+
+function reset() {
+  centerX = centerY = 0;
+  zoom = 1;
+  scheduleDraw();
+}
+
+function zoomBy(factor, anchor) {
+  if (!chart) return;
+  const next = Math.min(1e7, Math.max(1e-7, zoom * factor));
+  if (anchor && inChart(anchor)) {
+    centerX += (chart.worldX(anchor.x) - centerX) * (1 - zoom / next);
+    centerY += (chart.worldY(anchor.y) - centerY) * (1 - zoom / next);
+  }
+  zoom = next;
+  scheduleDraw();
+}
+
+canvas.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || !inChart(position(event))) return;
+  drag = { id: event.pointerId, point: position(event), centerX, centerY, scale: chart.scale };
+  canvas.setPointerCapture(event.pointerId);
+  canvas.classList.add("dragging");
+  scheduleDraw();
 });
-try { if(localStorage.getItem("locus-theme")==="light") setTheme("light"); } catch {}
-sample();layout();
-new ResizeObserver(layout).observe(svg.parentElement);
+canvas.addEventListener("pointermove", event => {
+  pointer = position(event);
+  if (drag && drag.id === event.pointerId) {
+    centerX = drag.centerX - (pointer.x - drag.point.x) / drag.scale;
+    centerY = drag.centerY + (pointer.y - drag.point.y) / drag.scale;
+  }
+  scheduleDraw();
+});
+canvas.addEventListener("pointerleave", () => {
+  pointer = null;
+  scheduleDraw();
+});
+canvas.addEventListener("lostpointercapture", event => {
+  if (drag?.id === event.pointerId) {
+    drag = null;
+    canvas.classList.remove("dragging");
+    scheduleDraw();
+  }
+});
+canvas.addEventListener("wheel", event => {
+  const anchor = position(event);
+  if (!inChart(anchor)) return;
+  event.preventDefault();
+  const delta = Math.max(-180, Math.min(180, event.deltaY * (event.deltaMode ? 16 : 1)));
+  zoomBy(Math.exp(-delta * .003), anchor);
+}, {passive: false});
+canvas.addEventListener("keydown", event => {
+  if (!chart) return;
+  const pan = 38 / chart.scale;
+  switch (event.key) {
+    case "ArrowLeft": centerX -= pan; break;
+    case "ArrowRight": centerX += pan; break;
+    case "ArrowUp": centerY += pan; break;
+    case "ArrowDown": centerY -= pan; break;
+    case "+": case "=": zoomBy(1.35); break;
+    case "-": zoomBy(1 / 1.35); break;
+    default: return;
+  }
+  event.preventDefault();
+  scheduleDraw();
+});
+byId("zoom-in").addEventListener("click", () => zoomBy(1.35));
+byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
+byId("reset-view").addEventListener("click", reset);
+
+function setGain(value) {
+  gain = Math.max(gainMin, Math.min(gainMax, value));
+  gainField.value = gain;
+  gainSlider.value = gain;
+  gainSlider.setAttribute("aria-valuetext", format(gain));
+  scheduleDraw();
+}
+
+gainSlider.addEventListener("input", () => setGain(gainSlider.valueAsNumber));
+gainField.addEventListener("change", () => {
+  setGain(Number.isFinite(gainField.valueAsNumber) ? gainField.valueAsNumber : gain);
+});
+function setRange() {
+  const lower = minField.valueAsNumber;
+  const upper = maxField.valueAsNumber;
+  const error = byId("gain-error");
+  if (!Number.isFinite(lower) || !Number.isFinite(upper) || !Number.isFinite(upper - lower) || lower >= upper) {
+    error.textContent = "Enter a finite range with Min below Max.";
+    error.hidden = false;
+    return;
+  }
+  error.hidden = true;
+  gainMin = lower;
+  gainMax = upper;
+  gainSlider.min = lower;
+  gainSlider.max = upper;
+  gainSlider.step = "any";
+  setGain(gain);
+}
+minField.addEventListener("change", setRange);
+maxField.addEventListener("change", setRange);
+
+byId("equation-form").addEventListener("submit", event => {
+  event.preventDefault();
+  applyPolynomials();
+});
+input.addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    applyPolynomials();
+  }
+});
+for (const button of document.querySelectorAll("[data-equation]")) {
+  button.addEventListener("click", () => {
+    input.value = button.dataset.equation;
+    applyPolynomials(true);
+  });
+}
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const light = theme === "light";
+  byId("theme").setAttribute("aria-pressed", String(light));
+  byId("theme").textContent = light ? "Dark mode" : "Light mode";
+  scheduleDraw();
+}
+byId("theme").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  setTheme(next);
+  try { localStorage.setItem("locus-theme", next); } catch {}
+});
+try { setTheme(localStorage.getItem("locus-theme") === "light" ? "light" : "dark"); } catch {}
+
+applyPolynomials();
+resize();
+new ResizeObserver(resize).observe(canvas);
