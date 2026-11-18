@@ -34,10 +34,12 @@
 #pad-color { width: 28px; padding: 1px; }
 .pad-toolbar .button { padding: 4px 7px; min-height: 27px; font-size: 12px; }
 .pad-toolbar .button:disabled { opacity: .5; cursor: default; }
+.pad-edit { padding-inline: 6px; border-inline: 1px solid var(--line); }
 .pad-surface { position: relative; flex: 1 0 80px; margin: 4px 8px 0; overflow: hidden; border-radius: 8px; background: #fff; }
 #pad-background { pointer-events: none; }
 #pad-canvas { cursor: crosshair; touch-action: none; }
 #pad-canvas[data-tool="pan"] { cursor: grab; }
+#pad-canvas[data-tool="select"].has-selection { cursor: move; }
 #pad-canvas.is-panning { cursor: grabbing; }
 .pad-footer { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; color: var(--muted); font-size: 11px; }
 #pad-tool-hint { padding-inline: 6px; text-align: center; }

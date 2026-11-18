@@ -9,6 +9,7 @@
   const background = get("pad-background");
   const paperContext = background.getContext("2d");
   const tools = [
+    ["select", "Select and move", "M4 3l14 10-7 1-3 7z"],
     ["pen", "Pen", "M4 20l4-1 11-11-3-3L5 16z M14 7l3 3 M16 5l2-2 3 3-2 2"],
     ["highlight", "Highlighter", "M4 20h9 M6 16l-1 2h4l2-2 M6 16l-1-1L16 4l4 4L9 19z"],
     ["erase", "Eraser", "M8 20l-5-5 10-10 7 7-8 8z M7 11l7 7 M12 20h9"],
@@ -23,6 +24,9 @@
   ];
   const toolButtons = new Map();
   let selectedTool = "pen";
+  let selection = new Set();
+  let clipboard = [];
+  let pasteCount = 0;
   let polygon;
   let polygonHover;
   const color = get("pad-color");
@@ -40,10 +44,13 @@
   function selectTool(id, label) {
     selectedTool = id;
     polygon = polygonHover = null;
+    if (id !== "select") selection.clear();
     for (const [name, button] of toolButtons) button.setAttribute("aria-pressed", String(name === id));
     canvas.dataset.tool = id;
     get("pad-text-label").hidden = id !== "text";
-    get("pad-tool-hint").textContent = id === "polygon" ? "Tap vertices · Enter or double-click to close" : label;
+    get("pad-tool-hint").textContent = id === "polygon" ? "Tap vertices · Enter or double-click to close"
+      : id === "select" ? "Click ink or drag a box · Drag selection to move" : label;
+    updateActions();
     schedule();
   }
   for (const [id, label, path] of tools) {
@@ -78,8 +85,7 @@
   function save() {
     const status = get("pad-status");
     try {
-      const active = history.slice(0, cursor);
-      localStorage.setItem(storageKey, JSON.stringify({paper: paper.value, history: active.slice(active.findLastIndex(item => item.tool === "clear") + 1)}));
+      localStorage.setItem(storageKey, JSON.stringify({paper: paper.value, history: scene()}));
       status.textContent = "Saved on this device";
     } catch {
       status.textContent = "Local save unavailable · use Save PNG";
@@ -91,6 +97,9 @@
   function updateActions() {
     get("pad-undo").disabled = cursor === 0;
     get("pad-redo").disabled = cursor === history.length;
+    get("pad-copy").disabled = get("pad-delete").disabled = selection.size === 0;
+    get("pad-paste").disabled = clipboard.length === 0;
+    canvas.classList.toggle("has-selection", selection.size > 0);
   }
 
   function commit(stroke) {
@@ -100,7 +109,90 @@
   }
 
   function schedule() {
-    if (pad.open && !frame) frame = requestAnimationFrame(render);
+    if (pad.open && !frame) frame = requestAnimationFrame(() => render());
+  }
+
+  function scene() {
+    const start = history.findLastIndex((item, index) => index < cursor && (item.tool === "clear" || item.tool === "scene"));
+    return [...(history[start]?.strokes ?? []), ...history.slice(start + 1, cursor)];
+  }
+
+  function strokeBounds(stroke) {
+    const {points, width: weight} = stroke;
+    const first = points[0];
+    const pad = weight;
+    let left = first.x, right = first.x, top = first.y, bottom = first.y;
+    for (const point of points) {
+      left = Math.min(left, point.x);
+      right = Math.max(right, point.x);
+      top = Math.min(top, point.y);
+      bottom = Math.max(bottom, point.y);
+    }
+    if (stroke.tool === "circle") {
+      const last = points.at(-1);
+      const radius = Math.hypot(last.x - first.x, last.y - first.y);
+      left = first.x - radius;
+      right = first.x + radius;
+      top = first.y - radius;
+      bottom = first.y + radius;
+    }
+    if (stroke.tool === "text") {
+      const fontSize = Math.max(12, weight * 4);
+      ink.save();
+      ink.font = fontSize + "px system-ui, sans-serif";
+      right += ink.measureText(stroke.text).width;
+      ink.restore();
+      bottom += fontSize;
+    }
+    return {left: left - pad, right: right + pad, top: top - pad, bottom: bottom + pad};
+  }
+
+  function selectionBounds(strokes) {
+    let box;
+    for (const index of selection) {
+      const bounds = strokeBounds(strokes[index]);
+      box = box ? {
+        left: Math.min(box.left, bounds.left), right: Math.max(box.right, bounds.right),
+        top: Math.min(box.top, bounds.top), bottom: Math.max(box.bottom, bounds.bottom)
+      } : bounds;
+    }
+    return box;
+  }
+
+  function dragBox(start, end) {
+    return {left: Math.min(start.x, end.x), right: Math.max(start.x, end.x),
+      top: Math.min(start.y, end.y), bottom: Math.max(start.y, end.y)};
+  }
+
+  function intersects(a, b) {
+    return a.left <= b.right && a.right >= b.left && a.top <= b.bottom && a.bottom >= b.top;
+  }
+
+  function shifted(stroke, dx, dy) {
+    return {...stroke, points: stroke.points.map(point => ({...point, x: point.x + dx, y: point.y + dy}))};
+  }
+
+  function copySelection() {
+    if (!selection.size) return;
+    clipboard = scene().filter((_, index) => selection.has(index));
+    pasteCount = 0;
+    updateActions();
+  }
+
+  function pasteSelection() {
+    if (!clipboard.length || gesture) return;
+    const strokes = scene();
+    const distance = 18 * ++pasteCount / scale;
+    selectTool("select", "Select and move");
+    selection = new Set(clipboard.map((_, index) => index + strokes.length));
+    commit({tool: "scene", strokes: [...strokes, ...clipboard.map(stroke => shifted(stroke, distance, distance))]});
+  }
+
+  function deleteSelection() {
+    if (!selection.size || gesture) return;
+    const strokes = scene().filter((_, index) => !selection.has(index));
+    selection.clear();
+    commit({tool: "scene", strokes});
   }
 
   function paint(context, stroke) {
@@ -188,7 +280,7 @@
     }
   }
 
-  function render() {
+  function render(showSelection = true) {
     frame = 0;
     const bounds = canvas.getBoundingClientRect();
     width = bounds.width;
@@ -206,10 +298,30 @@
     ink.resetTransform();
     ink.clearRect(0, 0, canvas.width, canvas.height);
     ink.setTransform(density * scale, 0, 0, density * scale, density * offsetX, density * offsetY);
-    const start = history.findLastIndex((item, index) => index < cursor && item.tool === "clear") + 1;
-    for (let i = start; i < cursor; i++) paint(ink, history[i]);
+    const strokes = scene();
+    const move = gesture?.mode === "move" ? gesture : null;
+    for (const [index, stroke] of strokes.entries()) {
+      if (move && selection.has(index)) {
+        ink.save();
+        ink.translate(move.dx, move.dy);
+        paint(ink, stroke);
+        ink.restore();
+      } else paint(ink, stroke);
+    }
     if (gesture?.stroke) paint(ink, gesture.stroke);
     if (polygon) paint(ink, {...polygon, preview: polygonHover});
+    if (showSelection) {
+      const box = gesture?.mode === "marquee" ? dragBox(gesture.start, gesture.end) : selectionBounds(strokes);
+      if (box) {
+        ink.save();
+        if (move) ink.translate(move.dx, move.dy);
+        ink.strokeStyle = "#1686e0";
+        ink.lineWidth = 1.5 / scale;
+        ink.setLineDash([5 / scale, 3 / scale]);
+        ink.strokeRect(box.left, box.top, box.right - box.left, box.bottom - box.top);
+        ink.restore();
+      }
+    }
   }
 
   function point(event, bounds) {
@@ -247,6 +359,21 @@
     event.preventDefault();
     canvas.focus({preventScroll: true});
     const bounds = canvas.getBoundingClientRect();
+    if (selected === "select") {
+      const start = point(event, bounds);
+      const hit = dragBox(start, start);
+      const current = selectionBounds(scene());
+      if (current && intersects(hit, current)) {
+        gesture = {mode: "move", id: event.pointerId, bounds, start, dx: 0, dy: 0};
+      } else {
+        selection.clear();
+        gesture = {mode: "marquee", id: event.pointerId, bounds, start, end: start};
+        updateActions();
+      }
+      canvas.setPointerCapture(event.pointerId);
+      schedule();
+      return;
+    }
     if (selected === "polygon") {
       addVertex(point(event, bounds));
       return;
@@ -275,7 +402,13 @@
     }
     if (gesture?.id !== event.pointerId) return;
     const {stroke, bounds} = gesture;
-    if (!stroke) {
+    if (gesture.mode) {
+      const current = point(event, bounds);
+      if (gesture.mode === "move") {
+        gesture.dx = current.x - gesture.start.x;
+        gesture.dy = current.y - gesture.start.y;
+      } else gesture.end = current;
+    } else if (!stroke) {
       offsetX = gesture.offsetX + event.clientX - gesture.x;
       offsetY = gesture.offsetY + event.clientY - gesture.y;
     } else if (["pen", "erase", "highlight"].includes(stroke.tool)) {
@@ -289,9 +422,22 @@
 
   function end(event, cancelled) {
     if (gesture?.id !== event.pointerId) return;
-    const {stroke} = gesture;
+    const {stroke, mode, start, bounds} = gesture;
     gesture = null;
     canvas.classList.remove("is-panning");
+    if (mode && !cancelled) {
+      const finish = point(event, bounds);
+      const dx = finish.x - start.x, dy = finish.y - start.y;
+      const strokes = scene();
+      if (mode === "move" && Math.hypot(dx, dy) * scale > 2) {
+        commit({tool: "scene", strokes: strokes.map((item, index) => selection.has(index) ? shifted(item, dx, dy) : item)});
+      } else if (mode === "marquee") {
+        const box = dragBox(start, finish);
+        const picked = strokes.flatMap((item, index) => item.tool !== "erase" && intersects(box, strokeBounds(item)) ? [index] : []);
+        selection = new Set(Math.hypot(dx, dy) * scale < 3 ? picked.slice(-1) : picked);
+        updateActions();
+      }
+    }
     if (stroke && !cancelled) commit(stroke);
     schedule();
   }
@@ -323,12 +469,17 @@
     const next = Math.max(0, Math.min(history.length, cursor + amount));
     if (next === cursor || gesture) return;
     cursor = next;
+    selection.clear();
     save();
   }
   get("pad-undo").onclick = () => changeHistory(-1);
   get("pad-redo").onclick = () => changeHistory(1);
+  get("pad-copy").onclick = copySelection;
+  get("pad-paste").onclick = pasteSelection;
+  get("pad-delete").onclick = deleteSelection;
   get("pad-clear").onclick = () => {
     polygon = polygonHover = null;
+    selection.clear();
     commit({tool: "clear"});
   };
   get("pad-in").onclick = () => zoom(1.25);
@@ -342,7 +493,8 @@
 
   get("pad-export").onclick = () => {
     if (frame) cancelAnimationFrame(frame);
-    render();
+    render(false);
+    schedule();
     const output = document.createElement("canvas");
     output.width = canvas.width;
     output.height = canvas.height;
@@ -439,10 +591,29 @@
       if (polygon) {
         polygon = polygonHover = null;
         schedule();
+      } else if (selection.size) {
+        selection.clear();
+        updateActions();
+        schedule();
       } else pad.close();
       return;
     }
     if (event.target === get("pad-text")) return;
+    if (event.key === "Delete" && selection.size) {
+      event.preventDefault();
+      deleteSelection();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c" && selection.size) {
+      event.preventDefault();
+      copySelection();
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "v" && clipboard.length) {
+      event.preventDefault();
+      pasteSelection();
+      return;
+    }
     if (event.key === "Enter" && event.target === canvas && polygon) {
       event.preventDefault();
       finishPolygon();
