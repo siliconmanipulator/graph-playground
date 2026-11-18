@@ -2,7 +2,7 @@
 
 A dependency-free Cartesian algebraic plotter. Open `dist/index.html` or serve `dist` with any static host.
 
-Enter one expression per row and use **+ Add** to plot several at once. Enter algebraic functions such as `y=sqrt(x)`, rational functions such as `y=1/(x-2)`, implicit equations such as `x^2+y^2=4`, or named functions such as `f(x)=x^2` and `y=f(x-1)`. Use `K` for graph gain. For polynomial equations such as `X^100 + K = 0`, the graph shows the difference between the two sides. Polynomial expressions also feed the root solver and gain sweep.
+Enter one expression per row and use **+ Add** to plot several at once. Enter algebraic functions such as `y=sqrt(x)`, rational functions such as `y=1/(x-2)`, implicit equations such as `x^2+y^2=4`, or named functions such as `f(x)=x^2` and `y=f(x-1)`. Expressions such as `y=a*x^2+b` create sliders for `a` and `b`, each with its own minimum and maximum. Parameters with the same name are shared between expressions. For polynomial equations such as `X^100 + K = 0`, the graph shows the difference between the two sides. Polynomial root trails sweep the most recently adjusted parameter while holding the others at their current values.
 
 Drag to pan, scroll to zoom at the pointer, or use the graph buttons. With the graph focused, the arrow keys pan and +/− zoom.
 

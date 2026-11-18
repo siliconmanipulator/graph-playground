@@ -13,8 +13,8 @@ const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5",
 let curves = [];
 let expressionId = 0;
 let expressionTimer;
-let gain = 0;
-let gainMax = 25;
+const graphParameters = new Map();
+let sweepParameter;
 let width = 0;
 let height = 0;
 let chart = null;
@@ -83,7 +83,7 @@ function createSweep(status, redraw) {
   let revision = 0;
   const sweep = {samples: [], start};
 
-  function start(sources, max, colorIndices) {
+  function start(sources, max, colorIndices, min = 0) {
     const request = ++revision;
     sweep.samples = [];
     worker?.terminate();
@@ -93,8 +93,8 @@ function createSweep(status, redraw) {
       redraw();
       return;
     }
-    const options = {sources, max};
-    status.textContent = "Sampling the gain range…";
+    const options = {sources, min, max};
+    status.textContent = "Sampling the range…";
     status.hidden = false;
     const receive = ({samples, done, skipped}) => {
       if (request !== revision) return;
@@ -131,15 +131,115 @@ function createSweep(status, redraw) {
   return sweep;
 }
 
-function applyExpressions() {
+const graphToken = /(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?|[a-z][a-z0-9_]*/gi;
+const graphReserved = new Set(["x", "y", "pi", "e", "sqrt", "cbrt", "abs"]);
+
+function parameterNames(sources) {
+  const definitions = new Set(sources.flatMap(source => {
+    const match = /^([a-z][a-z0-9_]*)\s*\(\s*x\s*\)\s*=/i.exec(source);
+    return match ? [match[1].toLowerCase()] : [];
+  }));
+  const names = new Map();
+  for (const source of sources) for (const match of source.matchAll(graphToken)) {
+    const name = match[0].toLowerCase();
+    if (!/^[a-z]/.test(name) || graphReserved.has(name) || definitions.has(name) || names.has(name) ||
+        /^\s*\(/.test(source.slice(match.index + match[0].length))) continue;
+    names.set(name, match[0]);
+  }
+  return names;
+}
+
+function substituteParameters(source, swept) {
+  return source.replace(graphToken, token => {
+    const name = token.toLowerCase();
+    if (!graphParameters.has(name)) return token;
+    return name === swept ? "K" : "(" + graphParameters.get(name).value + ")";
+  });
+}
+
+function syncParameters(sources) {
+  const names = parameterNames(sources);
+  const container = byId("graph-parameters");
+  for (const [name, parameter] of graphParameters) {
+    if (names.has(name)) continue;
+    parameter.element.remove();
+    graphParameters.delete(name);
+  }
+  for (const [name, displayName] of names) {
+    if (!graphParameters.has(name)) addParameter(name, container);
+    const element = graphParameters.get(name).element;
+    element.querySelector(".parameter-name").textContent = displayName;
+    element.querySelector(".parameter-value").setAttribute("aria-label", displayName + " value");
+    element.querySelector(".parameter-min").previousElementSibling.textContent = "Min " + displayName;
+    element.querySelector(".parameter-max").previousElementSibling.textContent = "Max " + displayName;
+  }
+  container.hidden = !names.size;
+  if (!graphParameters.has(sweepParameter)) sweepParameter = names.keys().next().value;
+}
+
+function addParameter(name, container) {
+  const element = byId("graph-parameter-template").content.firstElementChild.cloneNode(true);
+  const parameter = {element, value: 0, min: -10, max: 10};
+  graphParameters.set(name, parameter);
+  const find = part => element.querySelector(".parameter-" + part);
+  const field = find("value"), slider = find("slider");
+  const min = find("min"), max = find("max"), error = find("error");
+  slider.id = "parameter-slider-" + name;
+  find("name").htmlFor = slider.id;
+
+  const round = value => Number(value.toFixed(3));
+  function showValue() {
+    field.value = format(parameter.value).replace("−", "-");
+    slider.value = parameter.value;
+    slider.setAttribute("aria-valuetext", format(parameter.value));
+  }
+  function showRange() {
+    field.min = slider.min = parameter.min;
+    field.max = slider.max = parameter.max;
+    min.value = format(parameter.min).replace("−", "-");
+    max.value = format(parameter.max).replace("−", "-");
+  }
+  function changeValue(value, rangeChanged = false) {
+    if (Number.isFinite(value)) parameter.value = Math.max(parameter.min, Math.min(parameter.max, round(value)));
+    showValue();
+    const restartSweep = rangeChanged || sweepParameter !== name;
+    sweepParameter = name;
+    applyExpressions(restartSweep);
+  }
+  function changeRange(event) {
+    const lower = event.target === min ? round(min.valueAsNumber) : parameter.min;
+    const upper = event.target === max ? round(max.valueAsNumber) : parameter.max;
+    error.hidden = Number.isFinite(lower) && Number.isFinite(upper) && lower < upper;
+    if (!error.hidden) {
+      error.textContent = "Min must be less than Max.";
+      return;
+    }
+    parameter.min = lower;
+    parameter.max = upper;
+    showRange();
+    changeValue(parameter.value, true);
+  }
+  slider.addEventListener("input", () => changeValue(slider.valueAsNumber));
+  field.addEventListener("change", () => changeValue(field.valueAsNumber));
+  min.addEventListener("change", changeRange);
+  max.addEventListener("change", changeRange);
+  showRange();
+  showValue();
+  container.append(element);
+}
+
+function applyExpressions(restartSweep = true) {
   clearTimeout(expressionTimer);
   const fields = [...input.querySelectorAll("input")];
-  const compile = GraphFunctions.program(fields.map(field => field.value.trim()));
+  const sources = fields.map(field => field.value.trim());
+  syncParameters(sources);
+  const expressions = sources.map(source => substituteParameters(source));
+  const compile = GraphFunctions.program(expressions);
   const error = byId("equation-error");
   const messages = [];
   curves = [];
   for (const [row, field] of fields.entries()) {
-    const source = field.value.trim();
+    const source = expressions[row];
     const index = row % colors.length;
     field.parentElement.style.setProperty("--expression-color", "var(" + colors[index] + ")");
     field.removeAttribute("aria-invalid");
@@ -151,7 +251,7 @@ function applyExpressions() {
         try { polynomial = Polynomial.compile(polynomialSource); } catch {}
       }
       const evaluate = polynomial || compile(source);
-      curves.push({source: polynomialSource, evaluate, polynomial, index, row});
+      curves.push({evaluate, polynomial, index, row});
     } catch (problem) {
       field.setAttribute("aria-invalid", "true");
       messages.push("Expression " + (row + 1) + " · " + problem.message);
@@ -161,12 +261,26 @@ function applyExpressions() {
   error.hidden = !messages.length;
   rootResultsDirty = true;
   scheduleDraw();
-  requestPlotSweep();
+  if (restartSweep) requestPlotSweep(sources);
 }
 
-function requestPlotSweep() {
-  const polynomials = curves.filter(curve => curve.polynomial);
-  plotSweep.start(polynomials.map(curve => curve.source), gainMax, polynomials.map(curve => curve.index));
+function requestPlotSweep(sources) {
+  const parameter = graphParameters.get(sweepParameter);
+  const polynomials = [];
+  const indices = [];
+  if (parameter) {
+    for (const curve of curves) {
+      const source = substituteParameters(sources[curve.row], sweepParameter)
+        .replace(/^[a-z][a-z0-9_]*\s*\(\s*x\s*\)\s*=/i, "y=");
+      if (!curve.polynomial || !/\bK\b/.test(source)) continue;
+      try {
+        Polynomial.compile(source);
+        polynomials.push(source);
+        indices.push(curve.index);
+      } catch {}
+    }
+  }
+  plotSweep.start(polynomials, parameter?.max, indices, parameter?.min);
 }
 
 function addExpression(value = "", focus = true) {
@@ -324,7 +438,7 @@ function updateRoots() {
     if (!curve.polynomial) continue;
     const {index, row} = curve;
     try {
-      const roots = PolynomialRoots.solve(curve.evaluate, gain);
+      const roots = PolynomialRoots.solve(curve.evaluate, 0);
       if (!roots) {
         messages.push("Expression " + (row + 1) + " is zero for every X.");
         continue;
@@ -534,7 +648,7 @@ function drawImplicit(evaluate, worldX, worldY, {left, right, top, bottom}) {
   const worldXs = positions.map(worldX);
   const sample = y => {
     const world = worldY(y);
-    return worldXs.map((x, column) => ({x: positions[column], y, value: evaluate(x, gain, world)}));
+    return worldXs.map((x, column) => ({x: positions[column], y, value: evaluate(x, 0, world)}));
   };
   function triangle(a, b, c) {
     const corners = [a, b, c];
@@ -634,7 +748,7 @@ function draw() {
       continue;
     }
     const at = x => {
-      const y = pixelY(evaluate(worldX(x), gain));
+      const y = pixelY(evaluate(worldX(x), 0));
       // Keep very large values outside the clipping rectangle while retaining their direction.
       return Math.max(top - 100, Math.min(bottom + 100, y));
     };
@@ -678,11 +792,12 @@ function draw() {
     ctx.setLineDash([]);
   }
   const project = root => ({x: pixelX(root.re), y: pixelY(0)});
-  paintDots(ctx, project, root => root.im === 0, color, plotSweep.samples, gain);
+  const sweepValue = graphParameters.get(sweepParameter)?.value ?? 0;
+  paintDots(ctx, project, root => root.im === 0, color, plotSweep.samples, sweepValue);
   paintMarkers(ctx, realRoots, project, {left, right, top, bottom}, color);
   ctx.restore();
   drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color,
-    complexRoots.length ? plotSweep.samples : [], gain);
+    complexRoots.length ? plotSweep.samples : [], sweepValue);
 }
 
 function drawLocus() {
@@ -867,14 +982,6 @@ function bindGainControls(prefix, onGain, onRange) {
   setGain(selected);
 }
 
-bindGainControls("gain", value => {
-  gain = value;
-  rootResultsDirty = true;
-  scheduleDraw();
-}, max => {
-  gainMax = max;
-  requestPlotSweep();
-});
 bindGainControls("locus-gain", value => {
   locusGain = value;
   locusRootsDirty = true;
@@ -926,7 +1033,7 @@ byId("theme").addEventListener("click", () => {
 });
 try { setTheme(localStorage.getItem("locus-theme") === "light" ? "light" : "dark"); } catch {}
 
-addExpression("X^2 + K = 0", false);
+addExpression("y = x^2", false);
 applyExpressions();
 applyTransfer();
 resize();

@@ -137,6 +137,10 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 .gain { border-top: 1px solid var(--line); margin-top: 15px; padding-top: 13px; }
 .gain-heading input { width: 87px; color: var(--curve-1); text-align: right; }
 .gain input[type="range"] { width: 100%; margin: 11px 0 7px; accent-color: var(--curve-1); cursor: pointer; }
+.parameter-name, .parameter-range span { overflow-wrap: anywhere; }
+.parameter-range { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.parameter-range label { min-width: 0; color: var(--muted); font-size: 11px; }
+.parameter-range input { display: block; width: 100%; margin-top: 2px; }
 .gain-range label { color: var(--muted); font-size: 12px; min-width: 0; }
 .gain-start { align-self: start; color: var(--muted); font-size: 12px; }
 .gain-range input { width: 75px; margin-left: 4px; }
@@ -172,6 +176,7 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
   .controls { grid-row: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .controls .gain { margin: 0; padding: 0 0 0 12px; border-top: 0; border-left: 1px solid var(--line); }
   #root-status { grid-column: 1 / -1; }
+  #graph-parameters .gain + .gain { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 }
 @media (max-width: 620px) {
   .planes, .controls, .locus-body { grid-template-columns: minmax(0, 1fr); }
