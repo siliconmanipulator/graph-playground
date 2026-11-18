@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Plot polynomials on a Cartesian plane and explore how gain changes the curves.">
-  <title>Polynomial Plotter · Locus Lab</title>
+  <meta name="description" content="Plot algebraic equations and explore polynomial roots and root locus.">
+  <title>Algebraic Plotter · Locus Lab</title>
   <link rel="stylesheet" href="./style.css">
   <script src="./math.js" defer></script>
+  <script src="./functions.js" defer></script>
   <script src="./roots.js" defer></script>
   <script src="./locus.js" defer></script>
   <script src="./app.js" defer></script>
@@ -21,16 +22,16 @@
   </header>
   <main>
     <div class="intro">
-      <h1>Polynomial <em>plotter</em></h1>
-      <p>Plot polynomials of any degree on the Cartesian plane.</p>
+      <h1>Algebraic <em>plotter</em></h1>
+      <p>Plot algebraic functions and equations on the Cartesian plane.</p>
     </div>
     <div class="workspace">
       <aside class="controls">
         <form id="equation-form">
-          <label for="equations">Polynomials</label>
+          <label for="expression-1">Expressions</label>
           <div class="editor">
-            <textarea id="equations" rows="3" maxlength="6006" spellcheck="false" autocapitalize="off" autocomplete="off" aria-describedby="equation-hint equation-error">X^2 + K = 0</textarea>
-            <div class="editor-footer"><span id="equation-hint">One polynomial per line</span><button class="button primary" type="submit">Plot</button></div>
+            <div id="equations"></div>
+            <div class="editor-footer"><button id="add-expression" class="button" type="button">+ Add</button><button class="button primary" type="submit">Plot</button></div>
           </div>
           <p id="equation-error" role="alert" hidden></p>
         </form>

@@ -113,6 +113,10 @@ canvas.dragging, #plot.dragging { cursor: grabbing; }
 label { font-weight: 650; }
 .editor { margin-top: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--plot); overflow: hidden; }
 .editor:focus-within { border-color: var(--curve-1); }
+.expression-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; padding-right: 5px; border-left: 3px solid var(--expression-color); }
+.expression-row + .expression-row { border-top: 1px solid var(--line); }
+.expression-row input { width: 100%; min-width: 0; padding: 10px 7px; border: 0; background: transparent; color: var(--ink); font-family: ui-monospace, monospace; }
+.expression-row input[aria-invalid="true"] { text-decoration: underline wavy currentColor; }
 textarea, input[type="number"] {
   min-width: 0;
   background: var(--plot);
