@@ -317,6 +317,6 @@ const PolynomialRoots = (() => {
     }
     return [...merged.values()];
   }
-  return {solve};
+  return {solve, solveTerms, terms: evaluate => coefficients(specialize(evaluate.tree, 0))};
 })();
 if (typeof module !== "undefined") module.exports = PolynomialRoots;

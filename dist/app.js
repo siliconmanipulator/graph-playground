@@ -35,6 +35,7 @@ let locusPolynomial = null;
 let locusRoots = [];
 let locusRootsDirty = true;
 let landmarks = [];
+let locusParameters;
 const planeViews = new Map([complexCanvas, locusCanvas].map(surface => [surface, {zoom: 1, x: 0, y: 0, spacing: 1}]));
 const markerPointers = new WeakMap();
 const plotSweep = createSweep(byId("plot-sweep-status"), scheduleDraw);
@@ -216,9 +217,10 @@ function readTransferPolynomial(id, name) {
   }
   try {
     const source = value.replace(/s/gi, "X");
-    const roots = PolynomialRoots.solve(Polynomial.compile(source), 0);
+    const evaluate = Polynomial.compile(source);
+    const roots = PolynomialRoots.solve(evaluate, 0);
     if (!roots) throw new Error("The zero polynomial has no discrete root locations.");
-    return {source, roots};
+    return {source, roots, evaluate};
   } catch (problem) {
     field.setAttribute("aria-invalid", "true");
     throw new Error(name + " · " + problem.message);
@@ -239,6 +241,8 @@ function applyTransfer(event) {
     ];
     locusPolynomial = {source, evaluate: Polynomial.compile(source)};
     landmarks = fixed;
+    locusParameters = {numerator, denominator};
+    updateLocusParameters();
     byId("landmarks").hidden = false;
     byId("pole-key").hidden = !landmarks.some(root => root.kind === "Pole");
     byId("zero-key").hidden = !landmarks.some(root => root.kind === "Zero");
@@ -266,6 +270,19 @@ function updateLandmarkList() {
     items.push(item);
   }
   byId("landmark-values").replaceChildren(...items);
+}
+
+function updateLocusParameters() {
+  if (!byId("locus-parameters").open || !locusParameters) return;
+  const {numerator, denominator} = locusParameters;
+  const rows = LocusDetails.analyze(PolynomialRoots, numerator, denominator, format, rootLabel);
+  byId("locus-parameter-values").replaceChildren(...rows.flatMap(([label, value]) => {
+    const term = document.createElement("dt");
+    const description = document.createElement("dd");
+    term.textContent = label;
+    description.textContent = value;
+    return [term, description];
+  }));
 }
 
 function colorStyles() {
@@ -870,6 +887,7 @@ bindGainControls("locus-gain", value => {
 
 byId("transfer-form").addEventListener("submit", applyTransfer);
 byId("landmarks").addEventListener("toggle", updateLandmarkList);
+byId("locus-parameters").addEventListener("toggle", updateLocusParameters);
 byId("locus-roots").addEventListener("toggle", () => updateRootList("locus-roots", "locus-root-values", locusRoots));
 for (const surface of [canvas, complexCanvas, locusCanvas]) {
   const redraw = surface === locusCanvas ? scheduleLocusDraw : scheduleDraw;
