@@ -5,7 +5,6 @@ const canvas = byId("plot");
 const ctx = canvas.getContext("2d");
 const complexCanvas = byId("complex-plot");
 const complexCtx = complexCanvas.getContext("2d");
-const complexPanel = byId("complex-panel");
 const locusCanvas = byId("locus-plot");
 const locusCtx = locusCanvas.getContext("2d");
 const input = byId("equations");
@@ -34,7 +33,7 @@ let locusPolynomial = null;
 let locusRoots = [];
 let locusRootsDirty = true;
 let landmarks = [];
-const planeZoom = new Map([[complexCanvas, 1], [locusCanvas, 1]]);
+const planeViews = new Map([complexCanvas, locusCanvas].map(surface => [surface, {zoom: 1, x: 0, y: 0, spacing: 1}]));
 const markerPointers = new WeakMap();
 const plotSweep = createSweep(byId("plot-sweep-status"), scheduleDraw);
 const locusSweep = createSweep(byId("locus-status"), scheduleLocusDraw);
@@ -267,8 +266,6 @@ function updateRoots() {
   const status = byId("root-status");
   status.textContent = messages.join(" ");
   status.hidden = !messages.length;
-  complexPanel.hidden = !complexRoots.length;
-  byId("planes").classList.toggle("has-complex", complexRoots.length > 0);
   realRoots.sort((a, b) => a.index - b.index || a.re - b.re);
   complexRoots.sort((a, b) => a.index - b.index || a.re - b.re || b.im - a.im);
   updateRootList("real-detail", "real-values", realRoots);
@@ -404,13 +401,15 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
   for (const root of fixed) include(root);
   for (const sample of samples) for (const root of sample.roots) if (accepts(root)) include(root);
   extent ||= 2;
-  const spacing = halfSpan * .81 * planeZoom.get(canvas);
-  const x = re => originX + re / extent * spacing;
-  const y = im => originY - im / extent * spacing;
+  const view = planeViews.get(canvas);
+  const spacing = view.spacing = halfSpan * .81 * view.zoom;
+  const x = re => originX + (re / extent - view.x) * spacing;
+  const y = im => originY - (im / extent - view.y) * spacing;
   const ideal = extent * (47 / spacing);
   const step = ideal > 1e-290 && ideal < 1e290 ? gridStep(ideal) : extent;
-  const ticksX = Math.min(50, Math.floor(halfWidth / spacing * (extent / step)));
-  const ticksY = Math.min(50, Math.floor(halfHeight / spacing * (extent / step)));
+  const tickSize = step / extent;
+  const minTick = (center, halfSize) => Math.ceil((center - halfSize / spacing) / tickSize);
+  const maxTick = (center, halfSize) => Math.floor((center + halfSize / spacing) / tickSize);
   context.font = "11px ui-monospace, Consolas, monospace";
   context.fillStyle = color("--muted");
   context.lineCap = "butt";
@@ -423,7 +422,9 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
     context.stroke();
   }
   context.textAlign = "center";
-  for (let tick = -ticksX; tick <= ticksX; tick++) {
+  for (let offset = 0, first = minTick(view.x, halfWidth); offset < 101; offset++) {
+    const tick = first + offset;
+    if (tick > maxTick(view.x, halfWidth)) break;
     const value = tick * step;
     if (!Number.isFinite(value)) continue;
     const px = x(value);
@@ -431,7 +432,9 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
     if (px < right - 22) context.fillText(format(value), px, bottom + 17);
   }
   context.textAlign = "right";
-  for (let tick = -ticksY; tick <= ticksY; tick++) {
+  for (let offset = 0, first = minTick(view.y, halfHeight); offset < 101; offset++) {
+    const tick = first + offset;
+    if (tick > maxTick(view.y, halfHeight)) break;
     const value = tick * step;
     if (!Number.isFinite(value)) continue;
     const py = y(value);
@@ -443,7 +446,12 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
   context.textAlign = "left";
   context.fillText("Im", left, top - 7);
   const project = root => ({x: x(root.re), y: y(root.im)});
+  context.save();
+  context.beginPath();
+  context.rect(left, top, right - left, bottom - top);
+  context.clip();
   paintDots(context, project, accepts, color, samples, selectedGain);
+  context.restore();
   paintMarkers(context, roots, project, {left, right, top, bottom}, color, fixed);
 }
 function draw() {
@@ -557,9 +565,8 @@ function draw() {
   paintDots(ctx, project, root => root.im === 0, color, plotSweep.samples, gain);
   paintMarkers(ctx, realRoots, project, {left, right, top, bottom}, color);
   ctx.restore();
-  if (!complexPanel.hidden) {
-    drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color, plotSweep.samples, gain);
-  }
+  drawRootPlane(complexCanvas, complexCtx, complexRoots, root => root.im !== 0, color,
+    complexRoots.length ? plotSweep.samples : [], gain);
 }
 
 function drawLocus() {
@@ -665,15 +672,40 @@ byId("zoom-in").addEventListener("click", () => zoomBy(1.35));
 byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
 byId("reset-view").addEventListener("click", reset);
 
-function bindPlaneZoom(surface, prefix, redraw) {
+function bindPlaneView(surface, prefix, redraw) {
+  const view = planeViews.get(surface);
+  let pan;
+  surface.addEventListener("pointerdown", event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    pan = {id: event.pointerId, x: event.clientX, y: event.clientY,
+      centerX: view.x, centerY: view.y, spacing: view.spacing};
+    surface.setPointerCapture(event.pointerId);
+    surface.classList.add("dragging");
+    markerPointers.delete(surface);
+    redraw();
+  });
+  surface.addEventListener("pointermove", event => {
+    if (pan?.id !== event.pointerId) return;
+    view.x = pan.centerX - (event.clientX - pan.x) / pan.spacing;
+    view.y = pan.centerY + (event.clientY - pan.y) / pan.spacing;
+    redraw();
+  });
+  surface.addEventListener("lostpointercapture", event => {
+    if (pan?.id !== event.pointerId) return;
+    pan = null;
+    surface.classList.remove("dragging");
+    redraw();
+  });
   function change(factor) {
-    const next = factor === 0 ? 1 : planeZoom.get(surface) * factor;
-    planeZoom.set(surface, Math.max(.01, Math.min(10000, next)));
+    view.zoom = Math.max(.01, Math.min(10000, view.zoom * factor));
     redraw();
   }
   byId(prefix + "-zoom-in").addEventListener("click", () => change(1.35));
   byId(prefix + "-zoom-out").addEventListener("click", () => change(1 / 1.35));
-  byId(prefix + "-zoom-reset").addEventListener("click", () => change(0));
+  byId(prefix + "-zoom-reset").addEventListener("click", () => {
+    Object.assign(view, {zoom: 1, x: 0, y: 0});
+    redraw();
+  });
   surface.addEventListener("wheel", event => {
     event.preventDefault();
     const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? surface.clientHeight : 1);
@@ -681,8 +713,8 @@ function bindPlaneZoom(surface, prefix, redraw) {
   }, {passive: false});
 }
 
-bindPlaneZoom(complexCanvas, "complex", scheduleDraw);
-bindPlaneZoom(locusCanvas, "locus", scheduleLocusDraw);
+bindPlaneView(complexCanvas, "complex", scheduleDraw);
+bindPlaneView(locusCanvas, "locus", scheduleLocusDraw);
 
 function bindGainControls(prefix, onGain, onRange) {
   const slider = byId(prefix);
@@ -742,6 +774,7 @@ byId("locus-roots").addEventListener("toggle", () => updateRootList("locus-roots
 for (const surface of [canvas, complexCanvas, locusCanvas]) {
   const redraw = surface === locusCanvas ? scheduleLocusDraw : scheduleDraw;
   surface.addEventListener("pointermove", event => {
+    if (surface.classList.contains("dragging")) return;
     const bounds = surface.getBoundingClientRect();
     markerPointers.set(surface, {x: event.clientX - bounds.left, y: event.clientY - bounds.top});
     redraw();

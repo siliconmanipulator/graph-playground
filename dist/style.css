@@ -76,9 +76,8 @@ a { color: inherit; text-decoration: none; }
   border-radius: 21px;
   background: var(--panel);
 }
-.workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(192px, 233px); gap: 12px; align-items: start; }
-.planes { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
-.planes.has-complex { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.workspace { display: grid; grid-template-columns: minmax(192px, 233px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.planes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .plot, .controls, .planes { min-width: 0; }
 .plot, .controls { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
 .plot { padding: 10px; display: flex; flex-direction: column; }
@@ -101,8 +100,9 @@ a { color: inherit; text-decoration: none; }
   flex: none;
 }
 canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; }
-#plot { cursor: crosshair; touch-action: none; }
-#plot.dragging { cursor: grabbing; }
+canvas { cursor: grab; touch-action: none; }
+#plot { cursor: crosshair; }
+canvas.dragging, #plot.dragging { cursor: grabbing; }
 .root-detail { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
 .root-detail summary { width: fit-content; padding-inline: 3px; }
 .root-detail ul { margin: 5px 0 0; padding: 4px 7px; max-height: 110px; overflow: auto; list-style: none; background: var(--plot); border-radius: 7px; }
@@ -166,7 +166,7 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
   #root-status { grid-column: 1 / -1; }
 }
 @media (max-width: 620px) {
-  .planes.has-complex, .controls, .locus-body { grid-template-columns: minmax(0, 1fr); }
+  .planes, .controls, .locus-body { grid-template-columns: minmax(0, 1fr); }
   .controls .gain { border-left: 0; border-top: 1px solid var(--line); padding: 10px 0 0; }
   .chart { height: 300px; }
   .locus-chart { height: 245px; }

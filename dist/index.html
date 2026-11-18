@@ -25,29 +25,6 @@
       <p>Plot polynomials of any degree on the Cartesian plane.</p>
     </div>
     <div class="workspace">
-      <div class="planes" id="planes">
-      <section class="plot" aria-labelledby="plot-title">
-        <div class="plot-header">
-          <h2 id="plot-title">Cartesian plane</h2>
-          <div class="view-controls" role="group" aria-label="Graph view">
-            <button id="zoom-out" type="button" class="button icon-button" aria-label="Zoom out" title="Zoom out">−</button>
-            <button id="zoom-in" type="button" class="button icon-button" aria-label="Zoom in" title="Zoom in">+</button>
-            <button id="reset-view" type="button" class="button icon-button" aria-label="Reset view" title="Reset view">↺</button>
-          </div>
-        </div>
-        <div class="chart">
-          <canvas id="plot" tabindex="0" aria-label="Cartesian plot. Drag or use the arrow keys to pan. Scroll or use plus and minus to zoom."></canvas>
-        </div>
-        <details class="root-detail" id="real-detail"><summary>Root coordinates</summary><ul id="real-values"></ul></details>
-      </section>
-      <section class="plot" id="complex-panel" aria-labelledby="complex-title" hidden>
-        <div class="plot-header"><h2 id="complex-title">Complex plane</h2><div class="view-controls" role="group" aria-label="Complex plane zoom"><button type="button" class="button icon-button" id="complex-zoom-out" aria-label="Complex plane zoom out" title="Complex plane zoom out">−</button><button type="button" class="button icon-button" id="complex-zoom-in" aria-label="Complex plane zoom in" title="Complex plane zoom in">+</button><button type="button" class="button icon-button" id="complex-zoom-reset" aria-label="Complex plane reset zoom" title="Complex plane reset zoom">↺</button></div></div>
-        <div class="chart">
-          <canvas id="complex-plot" aria-label="Nonreal roots on the complex plane"></canvas>
-        </div>
-        <details class="root-detail" id="complex-detail"><summary>Root coordinates</summary><ul id="complex-values"></ul></details>
-      </section>
-      </div>
       <aside class="controls">
         <form id="equation-form">
           <label for="equations">Polynomials</label>
@@ -72,10 +49,33 @@
         <p id="root-status" class="status" role="status" hidden></p>
         <p id="plot-sweep-status" class="status" role="status" hidden></p>
       </aside>
+      <div class="planes" id="planes">
+      <section class="plot" aria-labelledby="plot-title">
+        <div class="plot-header">
+          <h2 id="plot-title">Cartesian plane</h2>
+          <div class="view-controls" role="group" aria-label="Graph view">
+            <button id="zoom-out" type="button" class="button icon-button" aria-label="Zoom out" title="Zoom out">−</button>
+            <button id="zoom-in" type="button" class="button icon-button" aria-label="Zoom in" title="Zoom in">+</button>
+            <button id="reset-view" type="button" class="button icon-button" aria-label="Reset view" title="Reset view">↺</button>
+          </div>
+        </div>
+        <div class="chart">
+          <canvas id="plot" tabindex="0" aria-label="Cartesian plot. Drag or use the arrow keys to pan. Scroll or use plus and minus to zoom."></canvas>
+        </div>
+        <details class="root-detail" id="real-detail"><summary>Root coordinates</summary><ul id="real-values"></ul></details>
+      </section>
+      <section class="plot" id="complex-panel" aria-labelledby="complex-title">
+        <div class="plot-header"><h2 id="complex-title">Complex plane</h2><div class="view-controls" role="group" aria-label="Complex plane zoom"><button type="button" class="button icon-button" id="complex-zoom-out" aria-label="Complex plane zoom out" title="Complex plane zoom out">−</button><button type="button" class="button icon-button" id="complex-zoom-in" aria-label="Complex plane zoom in" title="Complex plane zoom in">+</button><button type="button" class="button icon-button" id="complex-zoom-reset" aria-label="Complex plane reset view" title="Complex plane reset view">↺</button></div></div>
+        <div class="chart">
+          <canvas id="complex-plot" aria-label="Nonreal roots on the complex plane"></canvas>
+        </div>
+        <details class="root-detail" id="complex-detail"><summary>Root coordinates</summary><ul id="complex-values"></ul></details>
+      </section>
+      </div>
     </div>
     <section class="locus-panel" aria-labelledby="locus-title">
       <div class="locus-header">
-        <h2 id="locus-title">Root locus</h2><div class="view-controls" role="group" aria-label="Root locus zoom"><button type="button" class="button icon-button" id="locus-zoom-out" aria-label="Root locus zoom out" title="Root locus zoom out">−</button><button type="button" class="button icon-button" id="locus-zoom-in" aria-label="Root locus zoom in" title="Root locus zoom in">+</button><button type="button" class="button icon-button" id="locus-zoom-reset" aria-label="Root locus reset zoom" title="Root locus reset zoom">↺</button></div>
+        <h2 id="locus-title">Root locus</h2><div class="view-controls" role="group" aria-label="Root locus zoom"><button type="button" class="button icon-button" id="locus-zoom-out" aria-label="Root locus zoom out" title="Root locus zoom out">−</button><button type="button" class="button icon-button" id="locus-zoom-in" aria-label="Root locus zoom in" title="Root locus zoom in">+</button><button type="button" class="button icon-button" id="locus-zoom-reset" aria-label="Root locus reset view" title="Root locus reset view">↺</button></div>
         <div class="locus-key">
           <span class="faint-key">Full range</span><span class="bright-key" id="active-range">K 0 → 0</span>
           <span class="cross-key">Current roots</span><span class="pole-key" id="pole-key" hidden>Open-loop poles</span>
