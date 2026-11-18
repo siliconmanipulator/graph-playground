@@ -11,6 +11,8 @@ const input = byId("equations");
 const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping: false});
 const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
 let curves = [];
+let expressionId = 0;
+let expressionTimer;
 let gain = 0;
 let gainMax = 25;
 let width = 0;
@@ -79,16 +81,26 @@ function createSweep(status, redraw) {
   let revision = 0;
   const sweep = {samples: [], start};
 
-  function start(sources, max) {
+  function start(sources, max, colorIndices) {
     const request = ++revision;
     sweep.samples = [];
     worker?.terminate();
     worker = null;
+    if (!sources.length) {
+      status.hidden = true;
+      redraw();
+      return;
+    }
     const options = {sources, max};
     status.textContent = "Sampling the gain range…";
     status.hidden = false;
     const receive = ({samples, done, skipped}) => {
       if (request !== revision) return;
+      if (colorIndices) {
+        for (const sample of samples) {
+          for (const root of sample.roots) root.index = colorIndices[root.index];
+        }
+      }
       sweep.samples.push(...samples);
       if (done) {
         status.hidden = !skipped;
@@ -117,36 +129,77 @@ function createSweep(status, redraw) {
   return sweep;
 }
 
-function applyPolynomials() {
-  const sources = input.value.split(/\r?\n/)
-    .map((source, index) => ({source: source.trim(), line: index + 1}))
-    .filter(({source}) => source);
+function applyExpressions() {
+  clearTimeout(expressionTimer);
+  const fields = [...input.querySelectorAll("input")];
+  const compile = GraphFunctions.program(fields.map(field => field.value.trim()));
   const error = byId("equation-error");
-  try {
-    if (!sources.length) throw new Error("Enter a polynomial to plot.");
-    if (sources.length > colors.length) throw new Error("Enter up to six polynomials.");
-    const nextCurves = sources.map(({source, line}) => {
-      try {
-        return {source, evaluate: Polynomial.compile(source)};
-      } catch (error) {
-        throw new Error("Line " + line + " · " + error.message);
+  const messages = [];
+  curves = [];
+  for (const [row, field] of fields.entries()) {
+    const source = field.value.trim();
+    const index = row % colors.length;
+    field.parentElement.style.setProperty("--expression-color", "var(" + colors[index] + ")");
+    field.removeAttribute("aria-invalid");
+    if (!source) continue;
+    try {
+      const polynomialSource = source.replace(/^[a-z][a-z0-9_]*\s*\(\s*x\s*\)\s*=/i, "y=");
+      let polynomial;
+      if (!/^x\s*=/i.test(source)) {
+        try { polynomial = Polynomial.compile(polynomialSource); } catch {}
       }
-    });
-    input.removeAttribute("aria-invalid");
-    error.hidden = true;
-    curves = nextCurves;
-    reset();
-    rootResultsDirty = true;
-    requestPlotSweep();
-  } catch (problem) {
-    input.setAttribute("aria-invalid", "true");
-    error.textContent = problem.message;
-    error.hidden = false;
+      const evaluate = polynomial || compile(source);
+      curves.push({source: polynomialSource, evaluate, polynomial, index, row});
+    } catch (problem) {
+      field.setAttribute("aria-invalid", "true");
+      messages.push("Expression " + (row + 1) + " · " + problem.message);
+    }
   }
+  error.textContent = messages.join(" ");
+  error.hidden = !messages.length;
+  rootResultsDirty = true;
+  scheduleDraw();
+  requestPlotSweep();
 }
 
 function requestPlotSweep() {
-  plotSweep.start(curves.map(curve => curve.source), gainMax);
+  const polynomials = curves.filter(curve => curve.polynomial);
+  plotSweep.start(polynomials.map(curve => curve.source), gainMax, polynomials.map(curve => curve.index));
+}
+
+function addExpression(value = "", focus = true) {
+  const row = document.createElement("div");
+  const field = document.createElement("input");
+  const remove = document.createElement("button");
+  row.className = "expression-row";
+  row.style.setProperty("--expression-color", "var(" + colors[input.children.length % colors.length] + ")");
+  field.id = "expression-" + ++expressionId;
+  field.type = "text";
+  field.setAttribute("aria-label", "Expression " + expressionId);
+  field.setAttribute("aria-describedby", "equation-error");
+  field.maxLength = 1000;
+  field.spellcheck = false;
+  field.autocomplete = "off";
+  field.value = value;
+  field.placeholder = "Enter an equation";
+  remove.type = "button";
+  remove.className = "button icon-button";
+  remove.textContent = "×";
+  remove.setAttribute("aria-label", "Remove expression " + expressionId);
+  remove.addEventListener("click", () => {
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    if (next) next.querySelector("input").focus();
+    else addExpression();
+    applyExpressions();
+  });
+  field.addEventListener("input", () => {
+    clearTimeout(expressionTimer);
+    expressionTimer = setTimeout(applyExpressions, 200);
+  });
+  row.append(field, remove);
+  input.append(row);
+  if (focus) field.focus();
 }
 
 function requestLocusSweep() {
@@ -249,18 +302,20 @@ function updateRoots() {
   realRoots = [];
   complexRoots = [];
   const messages = [];
-  for (const [index, curve] of curves.entries()) {
+  for (const curve of curves) {
+    if (!curve.polynomial) continue;
+    const {index, row} = curve;
     try {
       const roots = PolynomialRoots.solve(curve.evaluate, gain);
       if (!roots) {
-        messages.push("Polynomial " + (index + 1) + " is zero for every X.");
+        messages.push("Expression " + (row + 1) + " is zero for every X.");
         continue;
       }
       for (const root of roots) {
         (root.im === 0 ? realRoots : complexRoots).push({...root, index});
       }
     } catch (problem) {
-      messages.push("Polynomial " + (index + 1) + " · " + problem.message);
+      messages.push("Expression " + (row + 1) + " · " + problem.message);
     }
   }
   const status = byId("root-status");
@@ -454,6 +509,45 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
   context.restore();
   paintMarkers(context, roots, project, {left, right, top, bottom}, color, fixed);
 }
+function drawImplicit(evaluate, worldX, worldY, {left, right, top, bottom}) {
+  const columns = Math.ceil((right - left) / 5);
+  const rows = Math.ceil((bottom - top) / 5);
+  const positions = Array.from({length: columns + 1}, (_, i) => left + (right - left) * i / columns);
+  const worldXs = positions.map(worldX);
+  const sample = y => {
+    const world = worldY(y);
+    return worldXs.map((x, column) => ({x: positions[column], y, value: evaluate(x, gain, world)}));
+  };
+  function triangle(a, b, c) {
+    const corners = [a, b, c];
+    if (corners.some(point => !Number.isFinite(point.value))) return;
+    const crossings = [];
+    for (let i = 0; i < 3; i++) {
+      const start = corners[i], end = corners[(i + 1) % 3];
+      if ((start.value < 0) === (end.value < 0)) continue;
+      const magnitude = Math.max(Math.abs(start.value), Math.abs(end.value));
+      const first = Math.abs(start.value) / magnitude;
+      const t = first / (first + Math.abs(end.value) / magnitude);
+      crossings.push([start.x + t * (end.x - start.x), start.y + t * (end.y - start.y)]);
+    }
+    if (crossings.length === 2) {
+      ctx.moveTo(...crossings[0]);
+      ctx.lineTo(...crossings[1]);
+    }
+  }
+  ctx.beginPath();
+  let previous = sample(top);
+  for (let row = 1; row <= rows; row++) {
+    const current = sample(top + (bottom - top) * row / rows);
+    for (let column = 0; column < columns; column++) {
+      triangle(previous[column], previous[column + 1], current[column + 1]);
+      triangle(previous[column], current[column + 1], current[column]);
+    }
+    previous = current;
+  }
+  ctx.stroke();
+}
+
 function draw() {
   frame = 0;
   if (rootResultsDirty) updateRoots();
@@ -515,10 +609,14 @@ function draw() {
   ctx.clip();
   ctx.lineWidth = 2.2;
   ctx.lineJoin = "round";
-  for (const [index, curve] of curves.entries()) {
+  for (const {index, evaluate} of curves) {
     ctx.strokeStyle = color(colors[index]);
+    if (evaluate.implicit) {
+      drawImplicit(evaluate, worldX, worldY, {left, right, top, bottom});
+      continue;
+    }
     const at = x => {
-      const y = pixelY(curve.evaluate(worldX(x), gain));
+      const y = pixelY(evaluate(worldX(x), gain));
       // Keep very large values outside the clipping rectangle while retaining their direction.
       return Math.max(top - 100, Math.min(bottom + 100, y));
     };
@@ -537,7 +635,7 @@ function draw() {
         segment(x0, y0, middle, y, depth - 1);
         segment(middle, y, x1, y1, depth - 1);
       } else {
-        if (!Number.isFinite(y)) drawing = false;
+        if (!Number.isFinite(y) || (y0 < top && y1 > bottom) || (y1 < top && y0 > bottom)) drawing = false;
         point(x1, y1);
       }
     }
@@ -785,15 +883,10 @@ for (const surface of [canvas, complexCanvas, locusCanvas]) {
   });
 }
 
+byId("add-expression").addEventListener("click", () => addExpression());
 byId("equation-form").addEventListener("submit", event => {
   event.preventDefault();
-  applyPolynomials();
-});
-input.addEventListener("keydown", event => {
-  if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-    event.preventDefault();
-    applyPolynomials();
-  }
+  applyExpressions();
 });
 byId("real-detail").addEventListener("toggle", () => updateRootList("real-detail", "real-values", realRoots));
 byId("complex-detail").addEventListener("toggle", () => updateRootList("complex-detail", "complex-values", complexRoots));
@@ -813,7 +906,8 @@ byId("theme").addEventListener("click", () => {
 });
 try { setTheme(localStorage.getItem("locus-theme") === "light" ? "light" : "dark"); } catch {}
 
-applyPolynomials();
+addExpression("X^2 + K = 0", false);
+applyExpressions();
 applyTransfer();
 resize();
 new ResizeObserver(resize).observe(canvas);
