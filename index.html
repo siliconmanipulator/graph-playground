@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta name="color-scheme" content="dark light">
   <meta name="description" content="Plot algebraic equations and explore polynomial roots and root locus.">
-  <title>Algebraic Plotter · Locus Lab</title>
+  <title>Graph Playground · Locus Lab</title>
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./pad.css">
   <script src="./math.js" defer></script>
@@ -28,7 +28,7 @@
   </header>
   <main>
     <div class="intro">
-      <h1>Algebraic <em>plotter</em></h1>
+      <h1>Graph <em>Playground</em></h1>
       <p>Plot algebraic functions and equations on the Cartesian plane.</p>
     </div>
     <div class="workspace">
@@ -41,18 +41,18 @@
           </div>
           <p id="equation-error" role="alert" hidden></p>
         </form>
-        <section class="gain" aria-label="Polynomial gain control">
-          <div class="gain-heading">
-            <label for="gain">Graph gain <i>K</i></label>
-            <input id="gain-value" type="number" min="0" max="25" step="0.001" value="0" aria-label="Exact graph gain K">
+        <section id="graph-parameters" aria-label="Graph parameters" hidden></section>
+        <template id="graph-parameter-template">
+          <div class="gain graph-parameter">
+            <div class="gain-heading"><label class="parameter-name"></label><input class="parameter-value" type="number" step="0.001"></div>
+            <input class="parameter-slider" type="range" step="0.001">
+            <div class="parameter-range">
+              <label><span></span><input class="parameter-min" type="number" step="0.001"></label>
+              <label><span></span><input class="parameter-max" type="number" step="0.001"></label>
+            </div>
+            <p class="status parameter-error" role="alert" hidden></p>
           </div>
-          <input id="gain" type="range" min="0" max="25" step="0.001" value="0">
-          <div class="gain-range">
-            <span class="gain-start">0</span>
-            <label for="gain-max">Max K <input id="gain-max" type="number" min="0.001" step="0.001" value="25"></label>
-          </div>
-          <p id="gain-error" role="alert" hidden></p>
-        </section>
+        </template>
         <p id="root-status" class="status" role="status" hidden></p>
         <p id="plot-sweep-status" class="status" role="status" hidden></p>
       </aside>

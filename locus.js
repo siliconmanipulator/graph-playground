@@ -1,11 +1,14 @@
 "use strict";
 
 const Sweep = (() => {
-  function sample({sources, max}, publish, cancelled = () => false) {
+  function sample({sources, min = 0, max}, publish, cancelled = () => false) {
     const polynomials = sources.map(Polynomial.compile);
-    // Cluster near K = 0 and Max K, where branches can start or meet.
+    // Cluster near both ends of the sweep.
     const steps = 180;
-    const gains = Array.from({length: steps + 1}, (_, i) => max * ((1 - Math.cos(Math.PI * i / steps)) / 2));
+    const gains = Array.from({length: steps + 1}, (_, i) => {
+      const position = (1 - Math.cos(Math.PI * i / steps)) / 2;
+      return min * (1 - position) + max * position;
+    });
     let next = 0;
     let skipped = false;
 
