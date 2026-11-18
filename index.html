@@ -91,14 +91,17 @@
       <div class="locus-body">
         <div class="transfer-form">
         <form id="transfer-form">
-          <h3>Transfer function <span>G(s)</span></h3>
-          <div class="fraction">
-            <label for="numerator">Numerator N(s)</label>
-            <input id="numerator" type="text" value="s + 3" maxlength="450" spellcheck="false" autocomplete="off">
-            <label for="denominator">Denominator D(s)</label>
-            <input id="denominator" type="text" value="s^2 + 2s + 2" maxlength="450" spellcheck="false" autocomplete="off">
+          <h3>Loop transfer function</h3>
+          <div class="loop-expression">
+            <span class="loop-gain">KG(s) = K ×</span>
+            <div class="fraction">
+            <input id="numerator" type="text" value="s + 3" aria-label="Numerator N(s)" aria-describedby="transfer-hint" maxlength="450" spellcheck="false" autocomplete="off">
+            <span class="fraction-bar" aria-hidden="true"></span>
+            <input id="denominator" type="text" value="s^2 + 2s + 2" aria-label="Denominator D(s)" aria-describedby="transfer-hint" maxlength="450" spellcheck="false" autocomplete="off">
+            </div>
           </div>
           <button class="button primary" type="submit">Plot transfer function</button>
+          <p id="transfer-hint">Closed-loop poles satisfy D(s) + K·N(s) = 0.</p>
           <p id="transfer-error" class="status" role="alert" hidden></p>
         </form>
         <section class="gain locus-gain" aria-label="Root locus gain control">

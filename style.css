@@ -155,10 +155,11 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 .locus-body { display: grid; grid-template-columns: minmax(195px, 236px) minmax(0, 1fr); gap: 12px; align-items: start; }
 .transfer-form { padding: 13px; min-width: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
 .transfer-form h3 { margin: 0 0 9px; font-size: 15px; }
-.transfer-form h3 span { margin-left: 4px; color: var(--muted); font: 12px ui-monospace, Consolas, monospace; }
+.loop-expression { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 7px; align-items: center; }
+.loop-gain { color: var(--curve-1); font: 12px ui-monospace, Consolas, monospace; white-space: nowrap; }
 .fraction { display: grid; gap: 5px; }
-.fraction label { color: var(--muted); font-size: 12px; }
-.fraction label[for="denominator"] { border-top: 1px solid var(--axis); margin-top: 4px; padding-top: 7px; }
+.fraction-bar { border-top: 1px solid var(--axis); margin-block: 2px; }
+#transfer-hint { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
 .fraction input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--plot); color: var(--ink); padding: 8px; font: 13px ui-monospace, Consolas, monospace; }
 .transfer-form .primary { margin-top: 10px; width: 100%; font-size: 13px; }
 .locus-chart { height: clamp(305px, 45vh, 460px); }
