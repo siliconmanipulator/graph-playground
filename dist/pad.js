@@ -8,7 +8,23 @@
   const ink = canvas.getContext("2d");
   const background = get("pad-background");
   const paperContext = background.getContext("2d");
-  const tool = get("pad-tool");
+  const tools = [
+    ["pen", "Pen", "M4 20l4-1 11-11-3-3L5 16z M14 7l3 3 M16 5l2-2 3 3-2 2"],
+    ["highlight", "Highlighter", "M4 20h9 M6 16l-1 2h4l2-2 M6 16l-1-1L16 4l4 4L9 19z"],
+    ["erase", "Eraser", "M8 20l-5-5 10-10 7 7-8 8z M7 11l7 7 M12 20h9"],
+    ["line", "Straight line", "M4 20L20 4"],
+    ["arrow", "Arrow", "M4 20L20 4 M11 4h9v9"],
+    ["rectangle", "Rectangle", "M4 6h16v12H4z"],
+    ["circle", "Circle", "M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0z"],
+    ["ellipse", "Ellipse", "M21 12a9 6 0 1 1-18 0 9 6 0 1 1 18 0z"],
+    ["polygon", "Polygon", "M12 3l8 6-3 11H7L4 9z"],
+    ["text", "Text", "M5 6V4h14v2 M12 4v16 M8 20h8"],
+    ["pan", "Hand (pan)", "M8 13V7a1.5 1.5 0 0 1 3 0v4-6a1.5 1.5 0 0 1 3 0v6-4a1.5 1.5 0 0 1 3 0v5-2a1.5 1.5 0 0 1 3 0v5a6 6 0 0 1-6 6h-2a5 5 0 0 1-4-2l-4-5a1.5 1.5 0 0 1 2-2l2 2"]
+  ];
+  const toolButtons = new Map();
+  let selectedTool = "pen";
+  let polygon;
+  let polygonHover;
   const color = get("pad-color");
   const size = get("pad-size");
   const paper = get("pad-paper");
@@ -20,6 +36,35 @@
   let frame = 0;
   let scale = 1, offsetX = 0, offsetY = 0;
   let width = 0, height = 0, density = 1;
+
+  function selectTool(id, label) {
+    selectedTool = id;
+    polygon = polygonHover = null;
+    for (const [name, button] of toolButtons) button.setAttribute("aria-pressed", String(name === id));
+    canvas.dataset.tool = id;
+    get("pad-text-label").hidden = id !== "text";
+    get("pad-tool-hint").textContent = id === "polygon" ? "Tap vertices · Enter or double-click to close" : label;
+    schedule();
+  }
+  for (const [id, label, path] of tools) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.dataset.tool = id;
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    const ns = "http://www.w3.org/2000/svg";
+    const icon = document.createElementNS(ns, "svg");
+    icon.setAttribute("viewBox", "0 0 24 24");
+    icon.setAttribute("aria-hidden", "true");
+    const outline = document.createElementNS(ns, "path");
+    outline.setAttribute("d", path);
+    icon.append(outline);
+    button.append(icon);
+    button.addEventListener("click", () => selectTool(id, label));
+    toolButtons.set(id, button);
+    get("pad-tools").append(button);
+  }
+  selectTool("pen", "Pen");
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -96,9 +141,16 @@
       context.beginPath();
       if (mode === "rectangle") {
         context.rect(first.x, first.y, last.x - first.x, last.y - first.y);
+      } else if (mode === "circle") {
+        context.arc(first.x, first.y, Math.hypot(last.x - first.x, last.y - first.y), 0, 2 * Math.PI);
       } else if (mode === "ellipse") {
         context.ellipse((first.x + last.x) / 2, (first.y + last.y) / 2,
           Math.abs(last.x - first.x) / 2, Math.abs(last.y - first.y) / 2, 0, 0, 2 * Math.PI);
+      } else if (mode === "polygon") {
+        context.moveTo(first.x, first.y);
+        for (const vertex of points.slice(1)) context.lineTo(vertex.x, vertex.y);
+        if (stroke.preview) context.lineTo(stroke.preview.x, stroke.preview.y);
+        else if (stroke.closed) context.closePath();
       } else {
         context.moveTo(first.x, first.y);
         context.lineTo(last.x, last.y);
@@ -157,6 +209,7 @@
     const start = history.findLastIndex((item, index) => index < cursor && item.tool === "clear") + 1;
     for (let i = start; i < cursor; i++) paint(ink, history[i]);
     if (gesture?.stroke) paint(ink, gesture.stroke);
+    if (polygon) paint(ink, {...polygon, preview: polygonHover});
   }
 
   function point(event, bounds) {
@@ -166,13 +219,38 @@
       y: (event.clientY - bounds.top - offsetY) / scale, pressure};
   }
 
+  function finishPolygon() {
+    if (!polygon || polygon.points.length < 3) return;
+    const stroke = {...polygon, closed: true};
+    polygon = polygonHover = null;
+    commit(stroke);
+  }
+
+  function addVertex(vertex) {
+    if (!polygon) polygon = {tool: "polygon", color: color.value, width: Number(size.value), points: []};
+    const {points} = polygon;
+    const near = other => other && Math.hypot(vertex.x - other.x, vertex.y - other.y) * scale < 8;
+    if (points.length >= 3 && near(points[0])) {
+      finishPolygon();
+      return;
+    }
+    if (!near(points.at(-1))) points.push(vertex);
+    polygonHover = vertex;
+    schedule();
+  }
+
   canvas.addEventListener("pointerdown", event => {
     const barrelEraser = event.pointerType === "pen" && (event.button === 5 || event.buttons & 32);
     if (gesture || (event.button !== 0 && !barrelEraser)) return;
-    const selected = barrelEraser ? "erase" : tool.value;
+    const selected = barrelEraser ? "erase" : selectedTool;
     if (event.pointerType === "touch" && !get("pad-finger").checked && selected !== "pan") return;
     event.preventDefault();
+    canvas.focus({preventScroll: true});
     const bounds = canvas.getBoundingClientRect();
+    if (selected === "polygon") {
+      addVertex(point(event, bounds));
+      return;
+    }
     if (selected === "text") {
       const value = get("pad-text").value.trim();
       if (value) commit({tool: selected, color: color.value, width: Number(size.value), text: value, points: [point(event, bounds)]});
@@ -191,6 +269,10 @@
   });
 
   canvas.addEventListener("pointermove", event => {
+    if (!gesture && polygon) {
+      polygonHover = point(event, canvas.getBoundingClientRect());
+      schedule();
+    }
     if (gesture?.id !== event.pointerId) return;
     const {stroke, bounds} = gesture;
     if (!stroke) {
@@ -216,6 +298,11 @@
   canvas.addEventListener("pointerup", event => end(event, false));
   canvas.addEventListener("pointercancel", event => end(event, true));
   canvas.addEventListener("lostpointercapture", event => end(event, true));
+  canvas.addEventListener("dblclick", finishPolygon);
+  canvas.addEventListener("pointerleave", () => {
+    polygonHover = null;
+    schedule();
+  });
 
   function zoom(factor, x = width / 2, y = height / 2) {
     const next = Math.max(.2, Math.min(6, scale * factor));
@@ -240,17 +327,16 @@
   }
   get("pad-undo").onclick = () => changeHistory(-1);
   get("pad-redo").onclick = () => changeHistory(1);
-  get("pad-clear").onclick = () => commit({tool: "clear"});
+  get("pad-clear").onclick = () => {
+    polygon = polygonHover = null;
+    commit({tool: "clear"});
+  };
   get("pad-in").onclick = () => zoom(1.25);
   get("pad-out").onclick = () => zoom(.8);
   get("pad-reset").onclick = () => {
     scale = 1;
     offsetX = offsetY = 0;
     zoom(1);
-  };
-  tool.onchange = () => {
-    canvas.dataset.tool = tool.value;
-    get("pad-text-label").hidden = tool.value !== "text";
   };
   paper.onchange = save;
 
@@ -346,13 +432,31 @@
     toggle.setAttribute("aria-expanded", "false");
     toggle.focus();
   });
-  pad.addEventListener("keydown", event => {
-    if (event.key === "Escape") pad.close();
-    if (event.target instanceof HTMLInputElement || event.target instanceof HTMLSelectElement) return;
+  document.addEventListener("keydown", event => {
+    if (!pad.open || !pad.contains(event.target)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      if (polygon) {
+        polygon = polygonHover = null;
+        schedule();
+      } else pad.close();
+      return;
+    }
+    if (event.target === get("pad-text")) return;
+    if (event.key === "Enter" && event.target === canvas && polygon) {
+      event.preventDefault();
+      finishPolygon();
+      return;
+    }
     if ((event.ctrlKey || event.metaKey) && ["z", "y"].includes(event.key.toLowerCase())) {
       event.preventDefault();
-      changeHistory(event.shiftKey || event.key.toLowerCase() === "y" ? 1 : -1);
+      const redo = event.shiftKey || event.key.toLowerCase() === "y";
+      if (polygon && !redo) {
+        polygon.points.pop();
+        if (!polygon.points.length) polygon = polygonHover = null;
+        schedule();
+      } else changeHistory(redo ? 1 : -1);
     }
-  });
+  }, {capture: true});
   new ResizeObserver(schedule).observe(canvas.parentElement);
 })();

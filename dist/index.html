@@ -132,14 +132,8 @@
         <button type="button" class="button icon-button" id="pad-close" aria-label="Close pad" title="Close pad">×</button>
       </div>
     </header>
+    <div class="pad-toolstrip" id="pad-tools" role="group" aria-label="Drawing tools"></div>
     <div class="pad-toolbar" aria-label="Drawing controls">
-      <label>Tool <select id="pad-tool" autofocus>
-        <option value="pen">Pen</option><option value="highlight">Highlighter</option>
-        <option value="erase">Eraser</option><option value="line">Line</option>
-        <option value="arrow">Arrow</option><option value="rectangle">Rectangle</option>
-        <option value="ellipse">Ellipse</option><option value="text">Text</option>
-        <option value="pan">Hand (pan)</option>
-      </select></label>
       <label>Color <input type="color" id="pad-color" value="#15345c"></label>
       <label>Size <input type="range" id="pad-size" min="1" max="40" value="4"></label>
       <label id="pad-text-label" hidden>Text <input type="text" id="pad-text" maxlength="250" placeholder="Type, then tap the pad"></label>
@@ -148,8 +142,8 @@
       <label><input type="checkbox" id="pad-finger" checked> Touch ink</label>
     </div>
     <div class="pad-toolbar" aria-label="History and view controls">
-      <button type="button" class="button" id="pad-undo">Undo</button>
-      <button type="button" class="button" id="pad-redo">Redo</button>
+      <button type="button" class="button icon-button" id="pad-undo" aria-label="Undo" title="Undo (Ctrl/⌘+Z)">↶</button>
+      <button type="button" class="button icon-button" id="pad-redo" aria-label="Redo" title="Redo (Ctrl+Y or Ctrl/⌘+Shift+Z)">↷</button>
       <button type="button" class="button" id="pad-clear">Clear</button>
       <div class="pad-group">
         <button type="button" class="button icon-button" id="pad-out" aria-label="Zoom out">−</button>
@@ -158,9 +152,10 @@
       </div>
       <button type="button" class="button" id="pad-export">Save PNG</button>
     </div>
-    <div class="pad-surface"><canvas id="pad-background" aria-hidden="true"></canvas><canvas id="pad-canvas" aria-label="Drawing surface"></canvas></div>
+    <div class="pad-surface"><canvas id="pad-background" aria-hidden="true"></canvas><canvas id="pad-canvas" tabindex="0" aria-label="Drawing surface"></canvas></div>
     <footer class="pad-footer">
       <span id="pad-status" role="status">Saved on this device</span>
+      <span id="pad-tool-hint"></span>
       <button type="button" id="pad-resize" title="Drag or use arrow keys to resize" aria-label="Resize scribble pad. Use arrow keys.">◢</button>
     </footer>
   </div>

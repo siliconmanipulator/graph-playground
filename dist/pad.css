@@ -20,6 +20,11 @@
 .pad-layout { display: flex; flex-direction: column; height: 100%; overflow: auto; }
 .pad-header { display: flex; align-items: center; justify-content: space-between; padding: 9px 12px; }
 .pad-header h2 { margin: 0; font-size: 17px; flex: 1; cursor: move; touch-action: none; }
+.pad-toolstrip { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 8px 6px; padding: 5px; border: 1px solid var(--line); border-radius: 10px; background: var(--plot); }
+.pad-toolstrip button { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; border: 1px solid transparent; border-radius: 7px; color: var(--muted); background: transparent; }
+.pad-toolstrip button:hover { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.pad-toolstrip button[aria-pressed="true"] { color: var(--accent-ink); background: var(--curve-1); }
+.pad-toolstrip svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .pad-toolbar { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; border-top: 1px solid var(--line); padding: 6px 12px; font-size: 12px; }
 .pad-toolbar label { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .pad-toolbar [hidden] { display: none; }
@@ -35,4 +40,5 @@
 #pad-canvas[data-tool="pan"] { cursor: grab; }
 #pad-canvas.is-panning { cursor: grabbing; }
 .pad-footer { display: flex; align-items: center; justify-content: space-between; padding-left: 12px; color: var(--muted); font-size: 11px; }
+#pad-tool-hint { padding-inline: 6px; text-align: center; }
 #pad-resize { touch-action: none; cursor: nwse-resize; width: 34px; height: 28px; border: 0; color: var(--muted); background: none; }
