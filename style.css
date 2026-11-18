@@ -159,7 +159,10 @@ input[type="number"] { width: 100%; padding: 6px 7px; }
 .loop-gain { color: var(--curve-1); font: 12px ui-monospace, Consolas, monospace; white-space: nowrap; }
 .fraction { display: grid; gap: 5px; }
 .fraction-bar { border-top: 1px solid var(--axis); margin-block: 2px; }
-#transfer-hint { margin: 7px 0 0; color: var(--muted); font-size: 12px; }
+#locus-parameter-values { margin: 8px 0 0; max-height: 340px; overflow: auto; padding: 8px; background: var(--plot); border-radius: 7px; }
+#locus-parameter-values dt { margin-top: 8px; color: var(--ink); font-weight: 650; }
+#locus-parameter-values dt:first-child { margin-top: 0; }
+#locus-parameter-values dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-line; }
 .fraction input { width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--plot); color: var(--ink); padding: 8px; font: 13px ui-monospace, Consolas, monospace; }
 .transfer-form .primary { margin-top: 10px; width: 100%; font-size: 13px; }
 .locus-chart { height: clamp(305px, 45vh, 460px); }
