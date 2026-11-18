@@ -8,17 +8,22 @@
   <meta name="description" content="Plot algebraic equations and explore polynomial roots and root locus.">
   <title>Algebraic Plotter · Locus Lab</title>
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./pad.css">
   <script src="./math.js" defer></script>
   <script src="./functions.js" defer></script>
   <script src="./roots.js" defer></script>
   <script src="./locus.js" defer></script>
   <script src="./app.js" defer></script>
+  <script src="./pad.js" defer></script>
 </head>
 <body>
 <div class="shell">
   <header class="top">
     <a href="./index.html" class="brand"><span class="brand-icon" aria-hidden="true">∿</span> Locus Lab</a>
-    <button id="theme" class="button" type="button" aria-pressed="false">Light mode</button>
+    <div class="header-actions">
+      <button id="open-pad" class="button icon-button" type="button" aria-label="Open scribble pad" aria-controls="scribble-pad" aria-expanded="false" title="Scribble pad">✎</button>
+      <button id="theme" class="button" type="button" aria-pressed="false">Light mode</button>
+    </div>
   </header>
   <main>
     <div class="intro">
@@ -118,5 +123,47 @@
     </section>
   </main>
 </div>
+<dialog id="scribble-pad" aria-labelledby="pad-title">
+  <div class="pad-layout">
+    <header class="pad-header">
+      <h2 id="pad-title">Scribble pad</h2>
+      <div class="pad-group">
+        <button type="button" class="button icon-button" id="pad-maximize" aria-label="Maximize pad" title="Maximize pad" aria-pressed="false">⛶</button>
+        <button type="button" class="button icon-button" id="pad-close" aria-label="Close pad" title="Close pad">×</button>
+      </div>
+    </header>
+    <div class="pad-toolbar" aria-label="Drawing controls">
+      <label>Tool <select id="pad-tool" autofocus>
+        <option value="pen">Pen</option><option value="highlight">Highlighter</option>
+        <option value="erase">Eraser</option><option value="line">Line</option>
+        <option value="arrow">Arrow</option><option value="rectangle">Rectangle</option>
+        <option value="ellipse">Ellipse</option><option value="text">Text</option>
+        <option value="pan">Hand (pan)</option>
+      </select></label>
+      <label>Color <input type="color" id="pad-color" value="#15345c"></label>
+      <label>Size <input type="range" id="pad-size" min="1" max="40" value="4"></label>
+      <label id="pad-text-label" hidden>Text <input type="text" id="pad-text" maxlength="250" placeholder="Type, then tap the pad"></label>
+      <label>Paper <select id="pad-paper"><option value="plain">Plain</option><option value="grid">Grid</option><option value="dots">Dots</option><option value="ruled">Ruled</option><option value="dark">Dark</option></select></label>
+      <label><input type="checkbox" id="pad-pressure" checked> Pressure</label>
+      <label><input type="checkbox" id="pad-finger" checked> Touch ink</label>
+    </div>
+    <div class="pad-toolbar" aria-label="History and view controls">
+      <button type="button" class="button" id="pad-undo">Undo</button>
+      <button type="button" class="button" id="pad-redo">Redo</button>
+      <button type="button" class="button" id="pad-clear">Clear</button>
+      <div class="pad-group">
+        <button type="button" class="button icon-button" id="pad-out" aria-label="Zoom out">−</button>
+        <button type="button" class="button" id="pad-reset" title="Reset view">100%</button>
+        <button type="button" class="button icon-button" id="pad-in" aria-label="Zoom in">+</button>
+      </div>
+      <button type="button" class="button" id="pad-export">Save PNG</button>
+    </div>
+    <div class="pad-surface"><canvas id="pad-background" aria-hidden="true"></canvas><canvas id="pad-canvas" aria-label="Drawing surface"></canvas></div>
+    <footer class="pad-footer">
+      <span id="pad-status" role="status">Saved on this device</span>
+      <button type="button" id="pad-resize" title="Drag or use arrow keys to resize" aria-label="Resize scribble pad. Use arrow keys.">◢</button>
+    </footer>
+  </div>
+</dialog>
 </body>
 </html>
