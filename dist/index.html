@@ -41,7 +41,7 @@
         <details class="root-detail" id="real-detail"><summary>Root coordinates</summary><ul id="real-values"></ul></details>
       </section>
       <section class="plot" id="complex-panel" aria-labelledby="complex-title" hidden>
-        <div class="plot-header"><h2 id="complex-title">Complex plane</h2></div>
+        <div class="plot-header"><h2 id="complex-title">Complex plane</h2><div class="view-controls" role="group" aria-label="Complex plane zoom"><button type="button" class="button icon-button" id="complex-zoom-out" aria-label="Complex plane zoom out" title="Complex plane zoom out">−</button><button type="button" class="button icon-button" id="complex-zoom-in" aria-label="Complex plane zoom in" title="Complex plane zoom in">+</button><button type="button" class="button icon-button" id="complex-zoom-reset" aria-label="Complex plane reset zoom" title="Complex plane reset zoom">↺</button></div></div>
         <div class="chart">
           <canvas id="complex-plot" aria-label="Nonreal roots on the complex plane"></canvas>
         </div>
@@ -75,7 +75,7 @@
     </div>
     <section class="locus-panel" aria-labelledby="locus-title">
       <div class="locus-header">
-        <h2 id="locus-title">Root locus</h2>
+        <h2 id="locus-title">Root locus</h2><div class="view-controls" role="group" aria-label="Root locus zoom"><button type="button" class="button icon-button" id="locus-zoom-out" aria-label="Root locus zoom out" title="Root locus zoom out">−</button><button type="button" class="button icon-button" id="locus-zoom-in" aria-label="Root locus zoom in" title="Root locus zoom in">+</button><button type="button" class="button icon-button" id="locus-zoom-reset" aria-label="Root locus reset zoom" title="Root locus reset zoom">↺</button></div>
         <div class="locus-key">
           <span class="faint-key">Full range</span><span class="bright-key" id="active-range">K 0 → 0</span>
           <span class="cross-key">Current roots</span><span class="pole-key" id="pole-key" hidden>Open-loop poles</span>

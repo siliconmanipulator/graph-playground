@@ -34,6 +34,7 @@ let locusPolynomial = null;
 let locusRoots = [];
 let locusRootsDirty = true;
 let landmarks = [];
+const planeZoom = new Map([[complexCanvas, 1], [locusCanvas, 1]]);
 const markerPointers = new WeakMap();
 const plotSweep = createSweep(byId("plot-sweep-status"), scheduleDraw);
 const locusSweep = createSweep(byId("locus-status"), scheduleLocusDraw);
@@ -403,7 +404,7 @@ function drawRootPlane(canvas, context, roots, accepts, color, samples, selected
   for (const root of fixed) include(root);
   for (const sample of samples) for (const root of sample.roots) if (accepts(root)) include(root);
   extent ||= 2;
-  const spacing = halfSpan * .81;
+  const spacing = halfSpan * .81 * planeZoom.get(canvas);
   const x = re => originX + re / extent * spacing;
   const y = im => originY - im / extent * spacing;
   const ideal = extent * (47 / spacing);
@@ -663,6 +664,25 @@ canvas.addEventListener("keydown", event => {
 byId("zoom-in").addEventListener("click", () => zoomBy(1.35));
 byId("zoom-out").addEventListener("click", () => zoomBy(1 / 1.35));
 byId("reset-view").addEventListener("click", reset);
+
+function bindPlaneZoom(surface, prefix, redraw) {
+  function change(factor) {
+    const next = factor === 0 ? 1 : planeZoom.get(surface) * factor;
+    planeZoom.set(surface, Math.max(.01, Math.min(10000, next)));
+    redraw();
+  }
+  byId(prefix + "-zoom-in").addEventListener("click", () => change(1.35));
+  byId(prefix + "-zoom-out").addEventListener("click", () => change(1 / 1.35));
+  byId(prefix + "-zoom-reset").addEventListener("click", () => change(0));
+  surface.addEventListener("wheel", event => {
+    event.preventDefault();
+    const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? surface.clientHeight : 1);
+    change(Math.exp(-Math.max(-180, Math.min(180, delta)) * .003));
+  }, {passive: false});
+}
+
+bindPlaneZoom(complexCanvas, "complex", scheduleDraw);
+bindPlaneZoom(locusCanvas, "locus", scheduleLocusDraw);
 
 function bindGainControls(prefix, onGain, onRange) {
   const slider = byId(prefix);
