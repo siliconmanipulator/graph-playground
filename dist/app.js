@@ -8,7 +8,7 @@ const complexCtx = complexCanvas.getContext("2d");
 const locusCanvas = byId("locus-plot");
 const locusCtx = locusCanvas.getContext("2d");
 const input = byId("equations");
-const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 3, useGrouping: false});
+const numberFormat = new Intl.NumberFormat("en", {maximumFractionDigits: 1, useGrouping: false});
 const colors = ["--curve-1", "--curve-2", "--curve-3", "--curve-4", "--curve-5", "--curve-6"];
 let curves = [];
 let expressionId = 0;
@@ -43,17 +43,18 @@ const locusSweep = createSweep(byId("locus-status"), scheduleLocusDraw);
 function format(value) {
   if (value === 0) return "0";
   const magnitude = Math.abs(value);
-  const formatted = magnitude < .001 || magnitude >= 100000
-    ? value.toExponential(2)
+  const formatted = magnitude < .1 || magnitude >= 100000
+    ? value.toExponential(1)
     : numberFormat.format(value);
   return formatted.replace(/^-/, "−");
 }
 
-function rootLabel(root) {
+function rootLabel(root, exact = false) {
   const {re, im, count} = root;
-  if (!im) return format(re) + (count > 1 ? " ×" + count : "");
-  const imaginary = format(Math.abs(im)) + "i";
-  const label = re ? format(re) + (im < 0 ? " − " : " + ") + imaginary : (im < 0 ? "−" : "") + imaginary;
+  const coordinate = exact ? value => String(value).replace(/^-/, "−") : format;
+  if (!im) return coordinate(re) + (count > 1 ? " ×" + count : "");
+  const imaginary = coordinate(Math.abs(im)) + "i";
+  const label = re ? coordinate(re) + (im < 0 ? " − " : " + ") + imaginary : (im < 0 ? "−" : "") + imaginary;
   return label + (count > 1 ? " ×" + count : "");
 }
 
@@ -409,7 +410,7 @@ function paintMarkers(context, roots, project, bounds, color, fixed = []) {
     }
     if (!hover) return;
     const gap = Math.hypot(x - hover.x, y - hover.y);
-    if (gap <= distance) {
+    if (gap < distance || (gap === distance && (root.kind || !nearest?.root.kind))) {
       nearest = {x, y, root, stroke};
       distance = gap;
     }
@@ -419,7 +420,7 @@ function paintMarkers(context, roots, project, bounds, color, fixed = []) {
   fixed.filter(root => root.kind === "Zero").forEach(drawMarker);
   if (!nearest) return;
   const {x, y, root, stroke} = nearest;
-  const label = (root.kind ? root.kind + " " : "") + rootLabel(root);
+  const label = (root.kind ? root.kind + " " : "") + rootLabel(root, Boolean(root.kind));
   context.font = "600 11px ui-monospace, Consolas, monospace";
   context.textAlign = "left";
   const w = Math.min(bounds.right - bounds.left, Math.ceil(context.measureText(label).width) + 14);
@@ -825,9 +826,9 @@ function bindGainControls(prefix, onGain, onRange) {
 
   function setGain(value) {
     if (Number.isFinite(value)) selected = Math.max(0, Math.min(max, round(value)));
-    field.value = selected;
+    field.value = format(selected);
     slider.value = selected;
-    slider.setAttribute("aria-valuetext", String(selected));
+    slider.setAttribute("aria-valuetext", format(selected));
     onGain(selected);
   }
   slider.addEventListener("input", () => setGain(slider.valueAsNumber));
@@ -841,7 +842,8 @@ function bindGainControls(prefix, onGain, onRange) {
     }
     error.hidden = true;
     max = upper;
-    maximum.value = field.max = slider.max = max;
+    field.max = slider.max = max;
+    maximum.value = format(max);
     setGain(selected);
     onRange(max);
   });
